@@ -1,0 +1,145 @@
+{
+  "name": "Substack Archive - Daily Clean RAG & Digest Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Substack Archive — Daily Clean RAG & Digest Pipeline\n\n### How it works\nMonitor your favorite Substack publications every morning and turn brand-new free issues into clean, chunked reading digests:\n1. **Daily 08:00** fires every morning.\n2. **Fetch New Substack Posts** calls `crawlharbor/substack-newsletter-archive-scraper` over pure HTTP with `onlyNew: true` so already digested posts are skipped.\n3. **Prepare Clean AI Digest Chunk** trims long text to 6,000 characters and builds ready-to-send `digestPrompt` and `slackMessage` fields.\n4. **Send Digest to Slack** delivers each new issue summary straight to your reading channel (or connect an OpenAI/Claude node right before Slack).\n\n### Setup\n1. Enable the Actor at https://apify.com/crawlharbor/substack-newsletter-archive-scraper?utm_source=n8n&utm_medium=template&utm_campaign=substack_digest and copy your Apify API token.\n2. In **Fetch New Substack Posts**, configure an **HTTP Header Auth** credential (`Name: Authorization`, `Value: Bearer YOUR_APIFY_TOKEN`).\n3. Select your **Slack** credential and target channel in **Send Digest to Slack**.\n\n### Customization\n- Add multiple Substack URLs or custom newsletter domains inside the `publications` array.",
+        "height": 520,
+        "width": 460,
+        "color": 4
+      },
+      "id": "sticky-overview-substack",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-280, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Daily Fetch -> Clean Digest Delivery\nUses `onlyNew: true` delta KV persistence so you never process yesterday's posts twice.",
+        "height": 220,
+        "width": 900,
+        "color": 6
+      },
+      "id": "sticky-substack-stage",
+      "name": "Sticky Note - Pipeline",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 120]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "daily-0800",
+      "name": "Daily 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~substack-newsletter-archive-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"publications\": [\"https://www.astralcodexten.com\"],\n  \"sortBy\": \"new\",\n  \"freeOnly\": true,\n  \"includeFullText\": true,\n  \"maxItems\": 10,\n  \"onlyNew\": true\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "fetch-substack-new",
+      "name": "Fetch New Substack Posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(({ json }) => {\n  const preview = (json.text || json.excerpt || '').replace(/\\s+/g, ' ').slice(0, 420);\n  return {\n    json: {\n      id: json.id,\n      title: json.title,\n      url: json.url,\n      publishedAt: json.publishedAt,\n      wordCount: json.wordCount,\n      authors: json.authors,\n      digestPrompt: `Summarize this newsletter issue in 5 concise bullet points:\\nTitle: ${json.title}\\nURL: ${json.url}\\n\\n${(json.text || json.excerpt || '').slice(0, 6000)}`,\n      slackMessage: `*${json.title}* (${json.wordCount || '?'} words)\\n${preview}...\\n${json.url}`\n    }\n  };\n});"
+      },
+      "id": "prepare-rag-chunk",
+      "name": "Prepare Clean AI Digest Chunk",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 220]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#reading-digest"
+        },
+        "text": "={{ $json.slackMessage }}",
+        "otherOptions": {}
+      },
+      "id": "send-substack-slack",
+      "name": "Send Digest to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [940, 220]
+    }
+  ],
+  "connections": {
+    "Daily 08:00": {
+      "main": [
+        [
+          {
+            "node": "Fetch New Substack Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch New Substack Posts": {
+      "main": [
+        [
+          {
+            "node": "Prepare Clean AI Digest Chunk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Clean AI Digest Chunk": {
+      "main": [
+        [
+          {
+            "node": "Send Digest to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

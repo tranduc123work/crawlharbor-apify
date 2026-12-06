@@ -1,0 +1,198 @@
+{
+  "name": "SEC EDGAR Form D - Daily Startup Funding Alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## SEC EDGAR Form D — Daily Startup Funding Alerts\n\n### How it works\nThis workflow monitors newly filed **SEC Rule 506 Form D** private capital raises every weekday morning and alerts your team in Slack when a startup discloses a `$1M+` offering.\n1. **Weekdays 09:00** triggers on a Monday–Friday schedule.\n2. **Fetch New SEC Form D Filings** calls Apify's pure-HTTP Actor (`crawlharbor/sec-edgar-form-d-scraper`) with `onlyNew: true` so previously processed SEC accession numbers are skipped automatically.\n3. **Filter >= $1M Offering** keeps only rounds at or above `$1,000,000`.\n4. **Format Deal Brief** builds clean fields and a concise Slack summary with offering totals, SAFE/valuation notes, and executive contact details.\n5. **Post Funding Alert to Slack** sends the formatted brief directly to your deal-flow channel.\n\n### Setup\n1. Create a free Apify account at https://apify.com/crawlharbor/sec-edgar-form-d-scraper?utm_source=n8n&utm_medium=template&utm_campaign=sec_form_d_alerts and copy your **API Token** (`Settings > API & Integrations`).\n2. In **Fetch New SEC Form D Filings**, select or create an **HTTP Header Auth** credential with Name `Authorization` and Value `Bearer YOUR_APIFY_TOKEN`.\n3. Connect your **Slack** credential and choose your target channel in **Post Funding Alert to Slack**.\n\n### Customization\n- Edit `stateFilter` (`\"CA\"`, `\"NY\"`, or `\"\"` for all US states) or adjust `minOfferingUsd` in the HTTP request JSON body and **IF** node.",
+        "height": 540,
+        "width": 460,
+        "color": 4
+      },
+      "id": "sticky-overview-sec",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-280, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Trigger & Extract\nQueries live SEC EDGAR Form D index + `primary_doc.xml` at 256 MB RAM with `onlyNew: true` delta deduplication.",
+        "height": 220,
+        "width": 440,
+        "color": 6
+      },
+      "id": "sticky-stage-1",
+      "name": "Sticky Note - Stage 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 120]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Filter, Format & Alert\nFilters raises >= $1M, prepares deal summary fields, and posts straight to Slack.",
+        "height": 220,
+        "width": 660,
+        "color": 5
+      },
+      "id": "sticky-stage-2",
+      "name": "Sticky Note - Stage 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [700, 120]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "schedule-weekday-morning",
+      "name": "Weekdays 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~sec-edgar-form-d-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"searchQuery\": \"\",\n  \"stateFilter\": \"CA\",\n  \"includeAmendments\": false,\n  \"minOfferingUsd\": 500000,\n  \"fetchXmlDetails\": true,\n  \"maxItems\": 25,\n  \"onlyNew\": true\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "apify-sec-form-d",
+      "name": "Fetch New SEC Form D Filings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-amount",
+              "leftValue": "={{ $json.totalOfferingUsd || 0 }}",
+              "rightValue": 1000000,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "filter-1m-plus",
+      "name": "Filter >= $1M Offering",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [720, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(({ json }) => ({\n  json: {\n    filedDate: json.filedDate,\n    entityName: json.entityName,\n    state: json.state,\n    industryGroup: json.industryGroup,\n    totalOfferingUsd: json.totalOfferingUsd,\n    totalSoldUsd: json.totalSoldUsd,\n    primaryContactName: json.primaryContactName,\n    phoneNumber: json.phoneNumber,\n    offeringClarification: json.offeringClarification,\n    edgarFilingUrl: json.edgarFilingUrl,\n    slackSummary: `*${json.entityName}* (${json.state}) filed Form D | Offering: $${(json.totalOfferingUsd || 0).toLocaleString()} | Exec: ${json.primaryContactName || 'N/A'} | Phone: ${json.phoneNumber || 'N/A'} | Notes: ${(json.offeringClarification || '').slice(0, 140)} | ${json.edgarFilingUrl}`\n  }\n}));"
+      },
+      "id": "format-deal-brief",
+      "name": "Format Deal Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 200]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#deal-flow"
+        },
+        "text": "={{ $json.slackSummary }}",
+        "otherOptions": {}
+      },
+      "id": "post-slack-alert",
+      "name": "Post Funding Alert to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1160, 200]
+    }
+  ],
+  "connections": {
+    "Weekdays 09:00": {
+      "main": [
+        [
+          {
+            "node": "Fetch New SEC Form D Filings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch New SEC Form D Filings": {
+      "main": [
+        [
+          {
+            "node": "Filter >= $1M Offering",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter >= $1M Offering": {
+      "main": [
+        [
+          {
+            "node": "Format Deal Brief",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Format Deal Brief": {
+      "main": [
+        [
+          {
+            "node": "Post Funding Alert to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

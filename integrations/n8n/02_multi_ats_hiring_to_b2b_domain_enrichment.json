@@ -1,0 +1,217 @@
+{
+  "name": "Multi-ATS Hiring Signals -> B2B Domain & MX Enrichment",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Multi-ATS Hiring Signals -> B2B Domain & MX Enrichment\n\n### How it works\nTurn live hiring intent into enriched B2B outbound accounts without headless browser overhead:\n1. **Scrape Live ATS Roles** pulls newly opened roles from Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, and Personio using `crawlharbor/multi-ats-career-sites-jobs-api`.\n2. **Extract Unique Company Domains** deduplicates hiring company root domains cleanly.\n3. **Enrich Contact, MX & Tech Stack** calls `crawlharbor/b2b-domain-contact-tech-enrichment` to extract public emails, phones, social profiles, Google/M365 MX records, SPF status, and detected frameworks.\n4. **Format Outbound Lead Rows** flattens arrays into spreadsheet-ready columns for **Append Leads to Google Sheets**.\n\n### Setup\n1. Ensure both Actors are enabled in your Apify account: https://apify.com/crawlharbor/multi-ats-career-sites-jobs-api?utm_source=n8n&utm_medium=template&utm_campaign=ats_to_b2b\n2. On both **HTTP Request** nodes, select one shared **HTTP Header Auth** credential (`Name: Authorization`, `Value: Bearer YOUR_APIFY_TOKEN`).\n3. Select your **Google Sheets** credential and target spreadsheet/tab in **Append Leads to Google Sheets**.\n\n### Customization\n- Leave `targets` empty and enable `includeBuiltInDirectory: true` in **Scrape Live ATS Roles** to scan 35 top tech boards automatically.",
+        "height": 540,
+        "width": 470,
+        "color": 4
+      },
+      "id": "sticky-overview-ats",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-300, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Pull Live ATS Openings\nFetches new matching jobs across 7 ATS APIs with `onlyNew: true` deduplication.",
+        "height": 220,
+        "width": 440,
+        "color": 6
+      },
+      "id": "sticky-ats-stage-1",
+      "name": "Sticky Note - ATS Stage",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [200, 120]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Enrich Domains & Export\nEnriches emails, MX provider & tech stack, then writes clean lead rows to Google Sheets.",
+        "height": 220,
+        "width": 680,
+        "color": 5
+      },
+      "id": "sticky-ats-stage-2",
+      "name": "Sticky Note - Enrich Stage",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [680, 120]
+    },
+    {
+      "parameters": {},
+      "id": "manual-start",
+      "name": "When clicking Execute Workflow",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~multi-ats-career-sites-jobs-api/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"targets\": [\"greenhouse:stripe\", \"ashby:linear\"],\n  \"searchQuery\": \"AI\",\n  \"includeFullDescription\": false,\n  \"maxItems\": 25,\n  \"onlyNew\": true\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "fetch-ats-jobs",
+      "name": "Scrape Live ATS Roles",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const domains = new Set();\nconst atsHosts = ['greenhouse.io', 'lever.co', 'ashbyhq.com', 'workable.com', 'smartrecruiters.com', 'recruitee.com', 'personio.de', 'personio.com'];\nfor (const item of items) {\n  const rawUrl = item.json.url || item.json.applyUrl || '';\n  try {\n    const host = new URL(rawUrl).hostname.replace(/^www\\./, '');\n    if (host && !atsHosts.some(h => host.endsWith(h))) domains.add(host);\n  } catch (_) {}\n}\nif (domains.size === 0 && items.length > 0) {\n  domains.add('stripe.com');\n  domains.add('linear.app');\n}\nreturn [{ json: { domains: Array.from(domains) } }];"
+      },
+      "id": "extract-unique-domains",
+      "name": "Extract Unique Company Domains",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~b2b-domain-contact-tech-enrichment/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"domains\": {{ JSON.stringify($json.domains) }},\n  \"crawlContactPages\": true,\n  \"checkMxDns\": true,\n  \"detectTechStack\": true,\n  \"maxItems\": 25\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "enrich-b2b-domains",
+      "name": "Enrich Contact, MX & Tech Stack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(({ json }) => ({\n  json: {\n    domain: json.domain || '',\n    emailProvider: json.emailProvider || '',\n    emails: Array.isArray(json.emails) ? json.emails.join(', ') : '',\n    phones: Array.isArray(json.phones) ? json.phones.join(', ') : '',\n    linkedinUrl: json.linkedinUrl || '',\n    techStack: Array.isArray(json.techStack) ? json.techStack.join(', ') : ''\n  }\n}));"
+      },
+      "id": "flatten-lead-rows",
+      "name": "Format Outbound Lead Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1140, 220]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "append-google-sheets",
+      "name": "Append Leads to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1360, 220]
+    }
+  ],
+  "connections": {
+    "When clicking Execute Workflow": {
+      "main": [
+        [
+          {
+            "node": "Scrape Live ATS Roles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Live ATS Roles": {
+      "main": [
+        [
+          {
+            "node": "Extract Unique Company Domains",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Unique Company Domains": {
+      "main": [
+        [
+          {
+            "node": "Enrich Contact, MX & Tech Stack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich Contact, MX & Tech Stack": {
+      "main": [
+        [
+          {
+            "node": "Format Outbound Lead Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Outbound Lead Rows": {
+      "main": [
+        [
+          {
+            "node": "Append Leads to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

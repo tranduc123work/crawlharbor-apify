@@ -1,0 +1,157 @@
+{
+  "name": "UK Companies House KYB & Officer Due Diligence -> Google Sheets",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## UK Companies House KYB & Officer Due Diligence -> Google Sheets\n\n### How it works\nAutomate UK corporate verification without applying for a GOV.UK Companies House API key:\n1. **When clicking Execute Workflow** starts an on-demand batch check (or swap for a Webhook/Schedule trigger).\n2. **Lookup UK Companies House Records** calls `crawlharbor/uk-companies-house-registry-scraper` over pure HTTP to verify status, incorporation date, SIC codes, active officers, beneficial owners (PSCs), and outstanding mortgages/charges.\n3. **Flatten KYB Due Diligence Fields** transforms nested officer/PSC/charge arrays into clean, audit-ready spreadsheet columns.\n4. **Append KYB Rows to Google Sheets** logs every verified UK entity cleanly into your compliance or B2B prospecting workbook.\n\n### Setup\n1. Enable https://apify.com/crawlharbor/uk-companies-house-registry-scraper?utm_source=n8n&utm_medium=template&utm_campaign=uk_kyb_sheets and copy your Apify API token.\n2. In **Lookup UK Companies House Records**, select an **HTTP Header Auth** credential (`Name: Authorization`, `Value: Bearer YOUR_APIFY_TOKEN`).\n3. Connect your **Google Sheets** credential and set `YOUR_GOOGLE_SHEET_ID`.\n\n### Customization\n- Pass exact 8-character registration IDs in `companyNumbers` (e.g. `[\"09446231\"]`) or company keywords in `searchQueries`.",
+        "height": 560,
+        "width": 470,
+        "color": 4
+      },
+      "id": "sticky-overview-uk",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-280, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Registry & Officers Fetch\nConcurrently extracts company status, officers, PSCs & charges without a GOV.UK API key.",
+        "height": 220,
+        "width": 440,
+        "color": 6
+      },
+      "id": "sticky-uk-stage-1",
+      "name": "Sticky Note - Registry Fetch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 120]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Normalize & Log KYB Sheet\nFlattens officer/PSC/charge summaries into clean audit columns for Google Sheets.",
+        "height": 220,
+        "width": 480,
+        "color": 5
+      },
+      "id": "sticky-uk-stage-2",
+      "name": "Sticky Note - Sheet Log",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [700, 120]
+    },
+    {
+      "parameters": {},
+      "id": "manual-uk-trigger",
+      "name": "When clicking Execute Workflow",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~uk-companies-house-registry-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"companyNumbers\": [\"09446231\"],\n  \"searchQueries\": [\"Wise Payments\"],\n  \"activeOnly\": true,\n  \"includeOfficers\": true,\n  \"includePscs\": true,\n  \"includeCharges\": true,\n  \"maxItems\": 10,\n  \"onlyNew\": false\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "apify-uk-companies",
+      "name": "Lookup UK Companies House Records",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(({ json }) => ({\n  json: {\n    companyNumber: json.companyNumber || '',\n    companyName: json.companyName || '',\n    companyStatus: json.companyStatus || '',\n    companyType: json.companyType || '',\n    incorporatedOn: json.incorporatedOn || '',\n    registeredAddress: json.registeredAddress || '',\n    sicCodes: Array.isArray(json.sicCodes) ? json.sicCodes.join('; ') : '',\n    activeOfficersCount: json.activeOfficersCount ?? 0,\n    primaryOfficer: json.primaryOfficer || '',\n    activePscsCount: json.activePscsCount ?? 0,\n    outstandingChargesCount: json.outstandingChargesCount ?? 0,\n    chargesSummary: json.chargesSummary || '',\n    url: json.url || ''\n  }\n}));"
+      },
+      "id": "flatten-uk-kyb",
+      "name": "Flatten KYB Due Diligence Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 220]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "UK_KYB"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "append-uk-sheets",
+      "name": "Append KYB Rows to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [940, 220]
+    }
+  ],
+  "connections": {
+    "When clicking Execute Workflow": {
+      "main": [
+        [
+          {
+            "node": "Lookup UK Companies House Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup UK Companies House Records": {
+      "main": [
+        [
+          {
+            "node": "Flatten KYB Due Diligence Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flatten KYB Due Diligence Fields": {
+      "main": [
+        [
+          {
+            "node": "Append KYB Rows to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

@@ -1,0 +1,158 @@
+{
+  "name": "Remote Tech & AI Jobs Daily Digest -> Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Remote Tech & AI Jobs Daily Digest -> Slack\n\n### How it works\nAggregate deduplicated remote engineering and AI jobs from Remotive, RemoteOK, Himalayas, and Arbeitnow straight into Slack without browser overhead:\n1. **Daily 09:00** kicks off the morning job scan.\n2. **Fetch New Remote Tech Jobs** runs `crawlharbor/remote-tech-jobs-aggregator` at `256 MB` RAM with `onlyNew: true` delta KV deduplication so repeat jobs are never posted twice.\n3. **Format Slack Job Card** prepares role title, company, eligible region, salary label, and direct apply link.\n4. **Post Job Card to Slack** shares fresh matches inside your `#remote-jobs` channel.\n\n### Setup\n1. Enable https://apify.com/crawlharbor/remote-tech-jobs-aggregator?utm_source=n8n&utm_medium=template&utm_campaign=remote_jobs_slack and copy your Apify API token.\n2. In **Fetch New Remote Tech Jobs**, add an **HTTP Header Auth** credential (`Name: Authorization`, `Value: Bearer YOUR_APIFY_TOKEN`).\n3. Connect your **Slack** credential and choose a channel in **Post Job Card to Slack**.\n\n### Customization\n- Change `searchQuery` (`\"AI\"`, `\"Python\"`, `\"Product\"`), narrow `locationFilter` (`\"Worldwide\"`, `\"Europe\"`), or trim `sources` in the JSON body.",
+        "height": 540,
+        "width": 470,
+        "color": 4
+      },
+      "id": "sticky-overview-remote-jobs",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-280, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Multi-Board Pull\nAggregates 4 remote job APIs with built-in cross-board URL deduplication.",
+        "height": 220,
+        "width": 440,
+        "color": 6
+      },
+      "id": "sticky-remote-stage-1",
+      "name": "Sticky Note - Remote Pull",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 120]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Format & Deliver\nFormats salary, region & apply link into clean Slack alerts.",
+        "height": 220,
+        "width": 480,
+        "color": 5
+      },
+      "id": "sticky-remote-stage-2",
+      "name": "Sticky Note - Deliver",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [700, 120]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-remote-0900",
+      "name": "Daily 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~remote-tech-jobs-aggregator/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"sources\": [\"remotive\", \"remoteok\", \"himalayas\", \"arbeitnow\"],\n  \"searchQuery\": \"AI\",\n  \"locationFilter\": \"\",\n  \"remoteOnly\": true,\n  \"includeFullDescription\": false,\n  \"maxItems\": 20,\n  \"onlyNew\": true\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "apify-remote-jobs",
+      "name": "Fetch New Remote Tech Jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(({ json }) => ({\n  json: {\n    source: json.source || '',\n    title: json.title || '',\n    company: json.company || '',\n    location: json.location || 'Remote',\n    salaryRaw: json.salaryRaw || 'Undisclosed',\n    applyUrl: json.applyUrl || json.url || '',\n    slackMessage: `*${json.title}* @ *${json.company}* (${json.source})\\nRegion: ${json.location || 'Remote'} | Salary: ${json.salaryRaw || 'Undisclosed'}\\nApply: ${json.applyUrl || json.url || ''}`\n  }\n}));"
+      },
+      "id": "format-remote-slack",
+      "name": "Format Slack Job Card",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 220]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#remote-jobs"
+        },
+        "text": "={{ $json.slackMessage }}",
+        "otherOptions": {}
+      },
+      "id": "post-remote-slack",
+      "name": "Post Job Card to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [940, 220]
+    }
+  ],
+  "connections": {
+    "Daily 09:00": {
+      "main": [
+        [
+          {
+            "node": "Fetch New Remote Tech Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch New Remote Tech Jobs": {
+      "main": [
+        [
+          {
+            "node": "Format Slack Job Card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Slack Job Card": {
+      "main": [
+        [
+          {
+            "node": "Post Job Card to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

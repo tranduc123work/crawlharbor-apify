@@ -1,0 +1,21 @@
+# CrawlHarbor — Pure-HTTP Web Data & B2B Intelligence Actors (Apify)
+
+> CrawlHarbor builds lightweight, pure-HTTP Apify Actors (`256 MB` RAM, zero headless browsers, zero residential proxy bloat) engineered for AI agents, RAG pipelines, B2B lead generation, recruiting signals, and Pay-Per-Event pricing.
+
+## Hosted MCP Server Endpoints
+- Live Public Suite (All 10 Actors): `https://mcp.apify.com/?tools=actors,docs,crawlharbor/sec-edgar-form-d-scraper,crawlharbor/multi-ats-career-sites-jobs-api,crawlharbor/uk-companies-house-registry-scraper,crawlharbor/apple-app-store-reviews-scraper,crawlharbor/remote-tech-jobs-aggregator,crawlharbor/b2b-domain-contact-tech-enrichment,crawlharbor/substack-newsletter-archive-scraper,crawlharbor/google-play-store-apps-reviews,crawlharbor/luma-events-organizers-scraper,crawlharbor/chrome-web-store-extensions-leads`
+- Full 10-Actor MCP Config: [integrations/mcp/mcp_full_suite.json](integrations/mcp/mcp_full_suite.json)
+- MCP & AI Agents Guide: [integrations/mcp/README.md](integrations/mcp/README.md)
+
+## Actors Catalog (All Pure HTTP, `onlyNew` Delta Deduplication Supported)
+
+- [SEC EDGAR Form D & Startup Funding Scraper](https://apify.com/crawlharbor/sec-edgar-form-d-scraper): Extract US Rule 506 private placement Form D / D/A filings with `totalOfferingUsd`, `totalSoldUsd`, SAFE valuation cap notes (`offeringClarification`), investor count, phone numbers, and executive rosters directly from SEC EDGAR XML (`$0.01` start + `$0.004`/filing).
+- [Multi-ATS Career Sites Jobs Scraper (7 Platforms)](https://apify.com/crawlharbor/multi-ats-career-sites-jobs-api): Unified jobs API searching 35 built-in top tech/AI boards or custom Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, and Personio career sites (`$0.01` start + `$0.004`/job).
+- [UK Companies House Registry & Officers Scraper](https://apify.com/crawlharbor/uk-companies-house-registry-scraper): Lookup UK corporate status, incorporation date, registered address, SIC codes, active/resigned directors, beneficial owners (PSCs), and mortgages/charges without a Companies House API key (`$0.01` start + `$0.003`/company).
+- [Apple App Store Metadata & Reviews Scraper](https://apify.com/crawlharbor/apple-app-store-reviews-scraper): Extract iOS/macOS app catalog metadata and multi-country reviews sorted by `mostRecent` or `mostHelpful` (`$0.005` start + `$0.00009`/item — `$0.09/1K`).
+- [Remote Tech Jobs Aggregator (4 Job Boards)](https://apify.com/crawlharbor/remote-tech-jobs-aggregator): Aggregate deduplicated remote engineering, AI, and design jobs from Remotive, RemoteOK, Himalayas, and Arbeitnow (`$0.005` start + `$0.002`/job).
+- [B2B Domain Contact, DNS/MX & Tech Stack Enricher](https://apify.com/crawlharbor/b2b-domain-contact-tech-enrichment): Enrich company domains with public emails, phones, LinkedIn/X/GitHub URLs, live DNS MX/SPF detection (`Google Workspace`, `Microsoft 365`), and tech stack fingerprints (`$0.01` start + `$0.005`/domain).
+- [Chrome Web Store Extensions & Developer Leads Scraper](https://apify.com/crawlharbor/chrome-web-store-extensions-leads): Extract Chrome extension install counts, ratings, developer emails, DSA trader phone numbers, legal names, and addresses (`$0.005` start + `$0.003`/extension).
+- [Google Play Store Metadata & Reviews Scraper](https://apify.com/crawlharbor/google-play-store-apps-reviews): Deep paginated Android reviews (`batchexecute` RPC, `newest` or `most_relevant`, up to `2,000`/run) plus install brackets, IAP ranges, and `developerEmail` (`$0.005` start + `$0.0008`/item).
+- [Luma (lu.ma) Events & Organizers Scraper](https://apify.com/crawlharbor/luma-events-organizers-scraper): Scrape Luma tech/AI events by topic or city with guest counts, ticket flags, and host LinkedIn, X, and websites (`$0.01` start + `$0.003`/event).
+- [Substack Newsletters & Archive Scraper](https://apify.com/crawlharbor/substack-newsletter-archive-scraper): Extract clean RAG-ready full-text newsletter archives, reader comments, engagement counts, and metadata from `.substack.com` and custom Substack domains (`$0.005` start + `$0.003`/post).

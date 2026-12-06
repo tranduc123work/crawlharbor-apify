@@ -1,0 +1,198 @@
+{
+  "name": "Apple App Store 1-2 Star Review Monitor -> Slack Alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Apple App Store 1-2 Star Review Monitor -> Slack Alerts\n\n### How it works\nCatch product bugs, churn complaints, and competitor gaps across iOS storefronts from `$0.09/1K` reviews over pure HTTP:\n1. **Daily 09:30** triggers the monitor each morning.\n2. **Fetch New Low-Rating App Reviews** calls `crawlharbor/apple-app-store-reviews-scraper` with `maxRating: 2`, `sortBy: mostRecent`, and `onlyNew: true` so only unseen 1–2 star reviews trigger alerts.\n3. **Filter Review Records** keeps genuine review records (ignoring summary-only entries).\n4. **Format Slack Pain-Point Alert** builds a concise alert containing app name, storefront country, star rating, version, title, and snippet.\n5. **Post Alert to Slack** sends each urgent review directly to your `#product-feedback` channel.\n\n### Setup\n1. Activate https://apify.com/crawlharbor/apple-app-store-reviews-scraper?utm_source=n8n&utm_medium=template&utm_campaign=appstore_alerts and copy your Apify API token.\n2. Configure an **HTTP Header Auth** credential (`Name: Authorization`, `Value: Bearer YOUR_APIFY_TOKEN`) on **Fetch New Low-Rating App Reviews**.\n3. Connect your **Slack** credential and choose your channel in **Post Alert to Slack**.\n\n### Customization\n- Replace `appIds` (`1232780281` Notion) with your app or competitor IDs and add storefronts in `countries` (`us`, `gb`, `ca`, `au`, `de`).",
+        "height": 560,
+        "width": 470,
+        "color": 4
+      },
+      "id": "sticky-overview-appstore",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-280, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Monitor App Storefronts\nPulls fresh 1–2 star iOS reviews via Web Catalog API + RSS fallback with `onlyNew: true` state.",
+        "height": 220,
+        "width": 440,
+        "color": 6
+      },
+      "id": "sticky-appstore-stage-1",
+      "name": "Sticky Note - Monitor",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 120]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Filter & Alert Product Team\nFormats version, storefront, star rating & complaint excerpt, then alerts Slack immediately.",
+        "height": 220,
+        "width": 660,
+        "color": 5
+      },
+      "id": "sticky-appstore-stage-2",
+      "name": "Sticky Note - Alerting",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [700, 120]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily-appstore",
+      "name": "Daily 09:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~apple-app-store-reviews-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"appIds\": [\"1232780281\"],\n  \"countries\": [\"us\", \"gb\"],\n  \"extractMode\": \"reviews\",\n  \"sortBy\": \"mostRecent\",\n  \"minRating\": 1,\n  \"maxRating\": 2,\n  \"maxItems\": 20,\n  \"onlyNew\": true\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "apify-app-store-reviews",
+      "name": "Fetch New Low-Rating App Reviews",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-is-review",
+              "leftValue": "={{ $json.content || $json.title || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "filter-reviews-only",
+      "name": "Filter Review Records",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [720, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(({ json }) => ({\n  json: {\n    appName: json.appName || json.appId || 'App',\n    country: (json.country || 'us').toUpperCase(),\n    rating: json.rating,\n    title: json.title || 'Review',\n    appVersion: json.appVersion || 'N/A',\n    author: json.author || 'Anonymous',\n    slackText: `[${(json.country || 'us').toUpperCase()}] *${json.appName || json.appId}* — ${json.rating}★ (v${json.appVersion || '?'})\\n*${json.title || 'No title'}*\\n${(json.content || '').slice(0, 320)}\\n${json.appUrl || ''}`\n  }\n}));"
+      },
+      "id": "format-slack-appstore",
+      "name": "Format Slack Pain-Point Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 200]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#product-feedback"
+        },
+        "text": "={{ $json.slackText }}",
+        "otherOptions": {}
+      },
+      "id": "post-slack-appstore",
+      "name": "Post Alert to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1160, 200]
+    }
+  ],
+  "connections": {
+    "Daily 09:30": {
+      "main": [
+        [
+          {
+            "node": "Fetch New Low-Rating App Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch New Low-Rating App Reviews": {
+      "main": [
+        [
+          {
+            "node": "Filter Review Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Review Records": {
+      "main": [
+        [
+          {
+            "node": "Format Slack Pain-Point Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Format Slack Pain-Point Alert": {
+      "main": [
+        [
+          {
+            "node": "Post Alert to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

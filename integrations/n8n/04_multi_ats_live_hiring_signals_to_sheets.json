@@ -1,0 +1,206 @@
+{
+  "name": "Multi-ATS Live AI Hiring Signals -> Google Sheets Tracker",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Multi-ATS Live AI Hiring Signals -> Google Sheets Tracker\n\n### How it works\nMonitor newly opened engineering, AI, and GTM roles across 35 top tech companies (plus custom Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, or Personio career boards) without headless browsers:\n1. **Weekdays 08:30** triggers automatically on Monday through Friday mornings.\n2. **Fetch New ATS Job Openings** queries `crawlharbor/multi-ats-career-sites-jobs-api` at `256 MB` RAM with `onlyNew: true` delta KV deduplication so previously logged jobs are skipped.\n3. **Filter Valid Role Entries** verifies each record has a job title and application URL.\n4. **Format Spreadsheet Lead Row** normalizes platform, company, department, location, remote flag, and apply link.\n5. **Append Jobs to Google Sheets** logs every fresh opening into your outbound or recruiting sheet.\n\n### Setup\n1. Open https://apify.com/crawlharbor/multi-ats-career-sites-jobs-api?utm_source=n8n&utm_medium=template&utm_campaign=multi_ats_sheets and create a free Apify account to grab your API token.\n2. In **Fetch New ATS Job Openings**, attach an **HTTP Header Auth** credential (`Name: Authorization`, `Value: Bearer YOUR_APIFY_TOKEN`).\n3. Connect your **Google Sheets** account in **Append Jobs to Google Sheets** and replace `YOUR_GOOGLE_SHEET_ID`.\n\n### Customization\n- Switch `targets` from `[]` to custom handles like `[\"greenhouse:stripe\", \"ashby:linear\"]` or set `remoteOnly: true` in the request JSON.",
+        "height": 560,
+        "width": 470,
+        "color": 4
+      },
+      "id": "sticky-overview-ats-live",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-280, 40]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Daily ATS Scan\nQueries 7 structured ATS career APIs + built-in 35 tech boards with `onlyNew: true` deduplication.",
+        "height": 220,
+        "width": 440,
+        "color": 6
+      },
+      "id": "sticky-ats-live-1",
+      "name": "Sticky Note - Trigger & Scrape",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 120]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Clean & Append Leads\nFilters valid job rows, flattens metadata, and writes directly to Google Sheets.",
+        "height": 220,
+        "width": 660,
+        "color": 5
+      },
+      "id": "sticky-ats-live-2",
+      "name": "Sticky Note - Filter & Sheet",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [700, 120]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 8 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "schedule-ats-weekdays",
+      "name": "Weekdays 08:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~multi-ats-career-sites-jobs-api/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"targets\": [],\n  \"includeBuiltInDirectory\": true,\n  \"searchQuery\": \"AI\",\n  \"locationFilter\": \"\",\n  \"remoteOnly\": false,\n  \"includeFullDescription\": false,\n  \"maxItems\": 25,\n  \"onlyNew\": true\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "apify-multi-ats-live",
+      "name": "Fetch New ATS Job Openings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-job-title",
+              "leftValue": "={{ $json.title || '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "filter-valid-jobs",
+      "name": "Filter Valid Role Entries",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [720, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(({ json }) => ({\n  json: {\n    id: json.id || '',\n    platform: json.platform || '',\n    companyName: json.companyName || json.companySlug || '',\n    title: json.title || '',\n    department: json.department || '',\n    location: json.location || '',\n    remote: Boolean(json.remote),\n    publishedAt: json.publishedAt || '',\n    applyUrl: json.applyUrl || json.url || ''\n  }\n}));"
+      },
+      "id": "format-ats-sheet-row",
+      "name": "Format Spreadsheet Lead Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 200]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ATS_Jobs"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "append-ats-sheets",
+      "name": "Append Jobs to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1160, 200]
+    }
+  ],
+  "connections": {
+    "Weekdays 08:30": {
+      "main": [
+        [
+          {
+            "node": "Fetch New ATS Job Openings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch New ATS Job Openings": {
+      "main": [
+        [
+          {
+            "node": "Filter Valid Role Entries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Valid Role Entries": {
+      "main": [
+        [
+          {
+            "node": "Format Spreadsheet Lead Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Format Spreadsheet Lead Row": {
+      "main": [
+        [
+          {
+            "node": "Append Jobs to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
