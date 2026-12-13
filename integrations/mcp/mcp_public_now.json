@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "apify-crawlharbor-public": {
+      "type": "http",
+      "url": "https://mcp.apify.com/?tools=actors,docs,crawlharbor/sec-edgar-form-d-scraper,crawlharbor/multi-ats-career-sites-jobs-api,crawlharbor/uk-companies-house-registry-scraper,crawlharbor/apple-app-store-reviews-scraper,crawlharbor/remote-tech-jobs-aggregator,crawlharbor/b2b-domain-contact-tech-enrichment,crawlharbor/substack-newsletter-archive-scraper,crawlharbor/google-play-store-apps-reviews,crawlharbor/luma-events-organizers-scraper,crawlharbor/chrome-web-store-extensions-leads"
+    }
+  }
+}

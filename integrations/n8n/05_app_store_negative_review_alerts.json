@@ -1,0 +1,1078 @@
+{
+  "name": "App Store Churn & Crash Monitor: Severity Triage -> Slack + Sheets",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## App Store Churn & Crash Monitor: Severity Triage -> Slack + Sheets\n\n### Who's it for\nMobile product managers, iOS engineering leads, and CX/ASO teams monitoring 1–2★ App Store reviews across multiple storefronts, triaging crashes or billing bugs away from general feedback.\n\n### How it works\n1. **Daily 09:30** or **Run Manual Review Triage** loads **App Monitor Settings** (target App IDs, ISO countries, severity keywords, and Slack channels).\n2. **Fetch Low-Rating Reviews (Apify)** queries `crawlharbor/apple-app-store-reviews-scraper` (`256 MB` RAM) with `onlyNew: true` and routes API errors to **Report App Store API Error**.\n3. **Dedupe & Classify Review Severity** skips seen review IDs via `$getWorkflowStaticData('global')`, filters strictly on `recordType === 'review'`, tags themes (`Stability/Crash`, `Billing`, `Auth/Account`), and exits via **Quiet Exit (No New Reviews)** when empty.\n4. **Route Reviews by Severity** escalates **P1 Critical** crash/billing reviews straight to Slack + Sheets, while logging **P2 Feedback** to Sheets + bundled daily Slack summary.\n\n### Setup\n1. Enable the Actor at https://apify.com/crawlharbor/apple-app-store-reviews-scraper?utm_source=n8n&utm_medium=template&utm_campaign=appstore_alerts and copy your token.\n2. Attach an **HTTP Header Auth** credential (`Name: Authorization`, `Value: Bearer YOUR_APIFY_TOKEN`) to **Fetch Low-Rating Reviews (Apify)**.\n3. Connect **Slack** (`chat:write`, `channels:read`) and **Google Sheets** (Spreadsheet/Tab; Row 1 headers: `processedAt`, `reviewId`, `appId`, `appName`, `country`, `rating`, `appVersion`, `severityTier`, `urgencyScore`, `detectedThemes`, `matchedKeywords`, `author`, `title`, `content`, `updatedAt`, `appUrl`).\n4. Replace `appIds` in **App Monitor Settings** with your own iOS App IDs and set Workflow Timezone before activating.\n\n### How to customize\n- Tune `p1Keywords` or add storefront codes like `de, fr, jp` in **App Monitor Settings**.",
+        "height": 740,
+        "width": 460,
+        "color": 4
+      },
+      "id": "st-ov",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -440,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Central Triage Policy & Multi-Country Fetch\nDual triggers feed **App Monitor Settings** and pull fresh 1–2★ reviews across storefronts (`onlyNew: true`).",
+        "height": 440,
+        "width": 860,
+        "color": 7
+      },
+      "id": "st-1",
+      "name": "Sticky Note - 1. Config & Apify Fetch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Static-Data Dedupe & Bug Theme Classifier\nDrops repeat reviews, tags crash/billing/auth themes, scores urgency (`0–100`), and exits cleanly if empty.",
+        "height": 480,
+        "width": 760,
+        "color": 5
+      },
+      "id": "st-2",
+      "name": "Sticky Note - 2. Dedupe & Scoring",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        960,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. P1 Escalation vs Daily Feedback Summary\nRoutes urgent 1★ crash/billing incidents to engineering Slack + Sheets and bundles general complaints into one digest.",
+        "height": 580,
+        "width": 860,
+        "color": 6
+      },
+      "id": "st-3",
+      "name": "Sticky Note - 3. Tiered Slack & Sheets Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "trig-sched",
+      "name": "Daily 09:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        100,
+        140
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "trig-man",
+      "name": "Run Manual Review Triage",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-1",
+              "name": "appIds",
+              "value": "389801252",
+              "type": "string"
+            },
+            {
+              "id": "cfg-2",
+              "name": "countries",
+              "value": "us, gb, ca, au",
+              "type": "string"
+            },
+            {
+              "id": "cfg-3",
+              "name": "minRating",
+              "value": 1,
+              "type": "number"
+            },
+            {
+              "id": "cfg-4",
+              "name": "maxRating",
+              "value": 2,
+              "type": "number"
+            },
+            {
+              "id": "cfg-5",
+              "name": "p1Keywords",
+              "value": "crash, freeze, billing, charge, refund, scam, login, broken, bug",
+              "type": "string"
+            },
+            {
+              "id": "cfg-6",
+              "name": "maxReviews",
+              "value": 40,
+              "type": "number"
+            },
+            {
+              "id": "cfg-7",
+              "name": "p1SlackChannel",
+              "value": "p1-app-escalations",
+              "type": "string"
+            },
+            {
+              "id": "cfg-8",
+              "name": "digestSlackChannel",
+              "value": "product-feedback",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cfg",
+      "name": "App Monitor Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        320,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json || {};\nconst splitCsv = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);\nreturn [{\n  json: {\n    appIds: splitCsv(cfg.appIds),\n    countries: splitCsv(cfg.countries).map((c) => c.toLowerCase()),\n    minRating: Math.max(1, Math.min(5, Number(cfg.minRating || 1))),\n    maxRating: Math.max(1, Math.min(5, Number(cfg.maxRating || 2))),\n    maxItems: Math.max(1, Math.min(500, Number(cfg.maxReviews || 40))),\n  }\n}];"
+      },
+      "id": "prep",
+      "name": "Prepare App Store Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~apple-app-store-reviews-scraper/run-sync-get-dataset-items?memory=256&timeout=120",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"extractMode\": \"reviews\",\n  \"appIds\": {{ JSON.stringify($json.appIds) }},\n  \"countries\": {{ JSON.stringify($json.countries) }},\n  \"sortBy\": \"mostRecent\",\n  \"minRating\": {{ $json.minRating }},\n  \"maxRating\": {{ $json.maxRating }},\n  \"maxItems\": {{ $json.maxItems }},\n  \"onlyNew\": true\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "http",
+      "name": "Fetch Low-Rating Reviews (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        220
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "Apple App Store review scrape failed. Check your Apify HTTP Header Auth token and numeric App IDs."
+      },
+      "id": "err",
+      "name": "Report App Store API Error",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('App Monitor Settings').first().json || {};\nconst kwList = String(cfg.p1Keywords || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);\nconst staticData = $getWorkflowStaticData('global');\nconst seen = new Set(Array.isArray(staticData.seenReviewIds) ? staticData.seenReviewIds : []);\nconst runSeen = new Set();\nconst processedAt = new Date().toISOString();\n\nconst records = [];\nfor (const item of $input.all()) {\n  const r = item.json || {};\n  if (r.recordType && r.recordType !== 'review') continue;\n  const id = String(r.id || '').trim();\n  const body = String(r.content || '').trim();\n  if (!id || !body || seen.has(id) || runSeen.has(id)) continue;\n  seen.add(id);\n  runSeen.add(id);\n\n  const rating = Number(r.rating || 0);\n  const textLower = `${r.title || ''} ${body}`.toLowerCase();\n  const matchedKw = kwList.filter((k) => textLower.includes(k));\n  const themes = [];\n  if (/\\b(crash|freeze|stuck|close|lag)\\b/.test(textLower)) themes.push('Stability/Crash');\n  if (/\\b(bill|charge|refund|cancel|subscri|price|scam)\\b/.test(textLower)) themes.push('Billing');\n  if (/\\b(login|sign in|password|otp|verify|account|ban)\\b/.test(textLower)) themes.push('Auth/Account');\n  if (themes.length === 0) themes.push('UX/General');\n\n  let urgency = (6 - Math.max(1, Math.min(5, rating))) * 15 + matchedKw.length * 12;\n  if (Number(r.voteCount || 0) >= 3) urgency += 10;\n  urgency = Math.min(100, urgency);\n\n  const severityTier = (rating <= 1 && matchedKw.length > 0) || urgency >= 75 ? 'P1 Critical' : 'P2 Feedback';\n  records.push({\n    processedAt,\n    reviewId: id,\n    appId: String(r.appId || ''),\n    appName: String(r.appName || r.appId || 'App'),\n    country: String(r.country || 'us').toUpperCase(),\n    rating,\n    appVersion: String(r.appVersion || 'N/A'),\n    severityTier,\n    urgencyScore: urgency,\n    detectedThemes: themes.join(', '),\n    matchedKeywords: matchedKw.join(', '),\n    author: String(r.author || 'Anonymous'),\n    title: String(r.title || 'Review'),\n    content: body.slice(0, 600),\n    updatedAt: String(r.updatedAt || ''),\n    appUrl: String(r.appUrl || ''),\n  });\n}\n\nstaticData.seenReviewIds = Array.from(seen).slice(-1500);\nrecords.sort((a, b) => b.urgencyScore - a.urgencyScore);\nreturn [{ json: { hasReviews: records.length > 0, count: records.length, records } }];"
+      },
+      "id": "score",
+      "name": "Dedupe & Classify Review Severity",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 3,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-if-any",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.hasReviews }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if-any",
+      "name": "Any New Negative Reviews?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1220,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "noop-empty",
+      "name": "Quiet Exit (No New Reviews)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = ($input.first().json && $input.first().json.records) || [];\nreturn rows.map((r) => ({ json: r }));"
+      },
+      "id": "split",
+      "name": "Split Negative Reviews",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "P1 Critical",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-sw-0",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.severityTier }}",
+                    "rightValue": "P1 Critical"
+                  }
+                ]
+              },
+              "renameOutput": true
+            },
+            {
+              "outputKey": "P2 Feedback",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-sw-1",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.severityTier }}",
+                    "rightValue": "P2 Feedback"
+                  }
+                ]
+              },
+              "renameOutput": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sw",
+      "name": "Route Reviews by Severity",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1800,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('App Monitor Settings').first().json || {};\nconst clean = (s) => String(s || '').replace(/[<>|]/g, '').trim();\nreturn $input.all().map(({ json: r }) => ({\n  json: {\n    slackChannel: cfg.p1SlackChannel || 'p1-app-escalations',\n    slackText: `:sos: *P1 App Store Issue (Urgency ${r.urgencyScore}/100) — ${clean(r.appName)} (${r.country})*\\n*Rating:* ${r.rating}★ | *Version:* v${clean(r.appVersion)} | *Themes:* ${clean(r.detectedThemes)}\\n*Title:* ${clean(r.title)}\\n> ${clean(r.content).slice(0, 320)}\\n<${r.appUrl}|Open App Store Listing>`,\n  }\n}));"
+      },
+      "id": "t1-fmt",
+      "name": "Format P1 Escalation Slack Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.slackChannel }}"
+        },
+        "text": "={{ $json.slackText }}",
+        "otherOptions": {}
+      },
+      "id": "t1-slk",
+      "name": "Send P1 Alert (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2260,
+        60
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "t1-snoop",
+      "name": "P1 Slack Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2440,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "processedAt": "={{ $json.processedAt }}",
+            "reviewId": "={{ $json.reviewId }}",
+            "appId": "={{ $json.appId }}",
+            "appName": "={{ $json.appName }}",
+            "country": "={{ $json.country }}",
+            "rating": "={{ $json.rating }}",
+            "appVersion": "={{ $json.appVersion }}",
+            "severityTier": "={{ $json.severityTier }}",
+            "urgencyScore": "={{ $json.urgencyScore }}",
+            "detectedThemes": "={{ $json.detectedThemes }}",
+            "matchedKeywords": "={{ $json.matchedKeywords }}",
+            "author": "={{ $json.author }}",
+            "title": "={{ $json.title }}",
+            "content": "={{ $json.content }}",
+            "updatedAt": "={{ $json.updatedAt }}",
+            "appUrl": "={{ $json.appUrl }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "processedAt",
+              "displayName": "processedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewId",
+              "displayName": "reviewId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appId",
+              "displayName": "appId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appName",
+              "displayName": "appName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "country",
+              "displayName": "country",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rating",
+              "displayName": "rating",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appVersion",
+              "displayName": "appVersion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "severityTier",
+              "displayName": "severityTier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "urgencyScore",
+              "displayName": "urgencyScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "detectedThemes",
+              "displayName": "detectedThemes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "matchedKeywords",
+              "displayName": "matchedKeywords",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "author",
+              "displayName": "author",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content",
+              "displayName": "content",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updatedAt",
+              "displayName": "updatedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appUrl",
+              "displayName": "appUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "t1-gs",
+      "name": "Log P1 Bugs (Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2040,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "t1-gnoop",
+      "name": "P1 Sheet Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2260,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "processedAt": "={{ $json.processedAt }}",
+            "reviewId": "={{ $json.reviewId }}",
+            "appId": "={{ $json.appId }}",
+            "appName": "={{ $json.appName }}",
+            "country": "={{ $json.country }}",
+            "rating": "={{ $json.rating }}",
+            "appVersion": "={{ $json.appVersion }}",
+            "severityTier": "={{ $json.severityTier }}",
+            "urgencyScore": "={{ $json.urgencyScore }}",
+            "detectedThemes": "={{ $json.detectedThemes }}",
+            "matchedKeywords": "={{ $json.matchedKeywords }}",
+            "author": "={{ $json.author }}",
+            "title": "={{ $json.title }}",
+            "content": "={{ $json.content }}",
+            "updatedAt": "={{ $json.updatedAt }}",
+            "appUrl": "={{ $json.appUrl }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "processedAt",
+              "displayName": "processedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reviewId",
+              "displayName": "reviewId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appId",
+              "displayName": "appId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appName",
+              "displayName": "appName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "country",
+              "displayName": "country",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rating",
+              "displayName": "rating",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appVersion",
+              "displayName": "appVersion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "severityTier",
+              "displayName": "severityTier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "urgencyScore",
+              "displayName": "urgencyScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "detectedThemes",
+              "displayName": "detectedThemes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "matchedKeywords",
+              "displayName": "matchedKeywords",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "author",
+              "displayName": "author",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content",
+              "displayName": "content",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updatedAt",
+              "displayName": "updatedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "appUrl",
+              "displayName": "appUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "t2-gs",
+      "name": "Log P2 Feedback (Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2040,
+        340
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "t2-gnoop",
+      "name": "P2 Sheet Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2260,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('App Monitor Settings').first().json || {};\nconst clean = (s) => String(s || '').replace(/[<>|]/g, '').trim();\nconst items = $input.all();\nif (items.length === 0) return [];\nconst lines = items.slice(0, 15).map(({ json: r }) =>\n  `• [${r.country}] *${r.rating}★* (v${clean(r.appVersion)}, ${clean(r.detectedThemes)}): ${clean(r.title)} — _${clean(r.content).slice(0, 110)}_`\n);\nreturn [{ json: { slackChannel: cfg.digestSlackChannel || 'product-feedback', digestText: `:iphone: *Daily App Store 1–2★ Feedback Digest (${items.length} reviews)*\\n\\n${lines.join('\\n')}` } }];"
+      },
+      "id": "t2-dig",
+      "name": "Build Review Theme Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.slackChannel }}"
+        },
+        "text": "={{ $json.digestText }}",
+        "otherOptions": {}
+      },
+      "id": "t2-slk",
+      "name": "Send Feedback Digest (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2260,
+        480
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "t2-snoop",
+      "name": "Digest Slack Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2440,
+        480
+      ]
+    }
+  ],
+  "connections": {
+    "Daily 09:30": {
+      "main": [
+        [
+          {
+            "node": "App Monitor Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Manual Review Triage": {
+      "main": [
+        [
+          {
+            "node": "App Monitor Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "App Monitor Settings": {
+      "main": [
+        [
+          {
+            "node": "Prepare App Store Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare App Store Query": {
+      "main": [
+        [
+          {
+            "node": "Fetch Low-Rating Reviews (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Low-Rating Reviews (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Dedupe & Classify Review Severity",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report App Store API Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedupe & Classify Review Severity": {
+      "main": [
+        [
+          {
+            "node": "Any New Negative Reviews?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any New Negative Reviews?": {
+      "main": [
+        [
+          {
+            "node": "Split Negative Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Quiet Exit (No New Reviews)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Negative Reviews": {
+      "main": [
+        [
+          {
+            "node": "Route Reviews by Severity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Reviews by Severity": {
+      "main": [
+        [
+          {
+            "node": "Format P1 Escalation Slack Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log P1 Bugs (Sheets)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log P2 Feedback (Sheets)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Review Theme Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format P1 Escalation Slack Alert": {
+      "main": [
+        [
+          {
+            "node": "Send P1 Alert (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send P1 Alert (Slack)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "P1 Slack Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log P1 Bugs (Sheets)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "P1 Sheet Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log P2 Feedback (Sheets)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "P2 Sheet Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Review Theme Summary": {
+      "main": [
+        [
+          {
+            "node": "Send Feedback Digest (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Feedback Digest (Slack)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Digest Slack Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    "Product",
+    "Support",
+    "Mobile",
+    "Apify",
+    "Slack",
+    "Google Sheets"
+  ]
+}

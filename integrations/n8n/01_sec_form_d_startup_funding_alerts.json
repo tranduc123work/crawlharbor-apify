@@ -1,0 +1,1649 @@
+{
+  "name": "SEC EDGAR Form D Deal-Flow Engine: Filter, Domain Enrich, Score & Route to Slack + Sheets",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## SEC Form D Deal-Flow Engine: Filter, Domain Enrich & Route to Slack + Sheets\n\n### Who's it for\nVCs, angel syndicates, and B2B revenue teams automating daily qualified startup funding alerts from SEC Rule 506 filings, enriched with verified emails, LinkedIn URLs, MX/DMARC, and tech stack.\n\n### How it works\n1. **Weekdays 09:00** or **Run Manual Check** loads **Deal Flow Settings** (states, industries, offering floor, VIP threshold, Slack channels).\n2. **Fetch SEC Form D Filings (Apify)** queries `crawlharbor/sec-edgar-form-d-scraper` (`256 MB` RAM, pooled funds excluded) with error routing to **Report SEC API Failure**.\n3. **Dedupe, Score & Normalize Deals** removes seen SEC accession IDs (Apify delta state + workflow static data), scores rounds (`0–100`), and exits via **Quiet Exit (No New Deals)** when empty.\n4. **Loop Over Startups** optionally resolves company websites via Clearbit Autocomplete with strict entity-name token matching and safe fallback on lookup misses.\n5. **Enrich Contacts, MX & Tech (Apify)** batch-enriches verified domains via `crawlharbor/b2b-domain-contact-tech-enrichment`, then **Route Deals by Tier** sends **VIP** deals to instant Slack + Google Sheets and **Standard** deals to Sheets + daily Slack digest.\n\n### Setup\n1. Enable both Apify Actors (`sec-edgar-form-d-scraper` & `b2b-domain-contact-tech-enrichment`) at https://apify.com/crawlharbor/sec-edgar-form-d-scraper?utm_source=n8n&utm_medium=template&utm_campaign=sec_form_d_dealflow and copy your token.\n2. Attach a shared **HTTP Header Auth** credential (`Name: Authorization`, `Value: Bearer YOUR_APIFY_TOKEN`) to both **Apify HTTP Request** nodes.\n3. Connect **Slack** (`chat:write`, `channels:read`) and **Google Sheets** (choose Spreadsheet/Tab; Row 1 headers: `processedAt`, `filedDate`, `accessionId`, `companyName`, `dealTier`, `dealScore`, `industryGroup`, `state`, `totalOfferingUsd`, `totalSoldUsd`, `soldRatioPct`, `investorCount`, `primaryContactName`, `phoneNumber`, `verifiedDomain`, `primaryEmail`, `emailProvider`, `hasDmarc`, `linkedinUrl`, `techStack`, `offeringClarification`, `enrichmentStatus`, `edgarFilingUrl`).\n4. Review **Deal Flow Settings** and Workflow Timezone before activating.\n\n### How to customize\n- Toggle `enableWebsiteEnrichment` to `false` in **Deal Flow Settings**, or adjust `states`, `industryGroups`, and `vipThresholdUsd`.",
+        "height": 1240,
+        "width": 520,
+        "color": 4
+      },
+      "id": "sticky-overview-sec-v2",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1240,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Triggers & Settings\nEdit **Deal Flow Settings** only — states, industries, thresholds, enrichment toggle, and Slack channels all live here.",
+        "height": 420,
+        "width": 720,
+        "color": 7
+      },
+      "id": "sticky-sec-stage-1",
+      "name": "Sticky Note - Stage 1 Settings",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Fetch SEC Filings, Dedupe & Score\nCalls `#09 SEC Form D`, halts loudly on API error, deduplicates via static data + Apify delta state, scores deals (`0–100`), and skips noisy alerts when no new filings qualify.",
+        "height": 580,
+        "width": 840,
+        "color": 6
+      },
+      "id": "sticky-sec-stage-2",
+      "name": "Sticky Note - Stage 2 Extract",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        80,
+        -280
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Strict Domain Discovery Loop\nLooks up each startup one-by-one when `enableWebsiteEnrichment = true` and only accepts domains whose returned company tokens strictly match the SEC issuer name.",
+        "height": 560,
+        "width": 980,
+        "color": 7
+      },
+      "id": "sticky-sec-stage-3",
+      "name": "Sticky Note - Stage 3 Discovery",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 4. Batch B2B Enrichment (`#04`)\nCalls `crawlharbor/b2b-domain-contact-tech-enrichment` once for all verified domains (`1` start fee) and falls back gracefully if no domains resolve or the enrichment API errors.",
+        "height": 460,
+        "width": 940,
+        "color": 5
+      },
+      "id": "sticky-sec-stage-4",
+      "name": "Sticky Note - Stage 4 Enrich",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        -580
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 5. Tiered Deal Routing (Slack + Google Sheets)\nRoutes `VIP` rounds immediately to `#vip-deal-flow` + Sheets, and logs `Standard` rounds to Sheets + one bundled daily digest.",
+        "height": 780,
+        "width": 800,
+        "color": 7
+      },
+      "id": "sticky-sec-stage-5",
+      "name": "Sticky Note - Stage 5 Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2320,
+        -520
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "sec-v2-schedule",
+      "name": "Weekdays 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -640,
+        -120
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "sec-v2-manual",
+      "name": "Run Manual Check",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sec-cfg-1",
+              "name": "searchQuery",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "sec-cfg-2",
+              "name": "states",
+              "value": "CA, NY, TX, MA, WA",
+              "type": "string"
+            },
+            {
+              "id": "sec-cfg-3",
+              "name": "industryGroups",
+              "value": "Technology, Computers, Biotechnology, Health Care",
+              "type": "string"
+            },
+            {
+              "id": "sec-cfg-4",
+              "name": "minOfferingUsd",
+              "value": 500000,
+              "type": "number"
+            },
+            {
+              "id": "sec-cfg-5",
+              "name": "vipThresholdUsd",
+              "value": 5000000,
+              "type": "number"
+            },
+            {
+              "id": "sec-cfg-6",
+              "name": "maxFilings",
+              "value": 20,
+              "type": "number"
+            },
+            {
+              "id": "sec-cfg-7",
+              "name": "excludePooledFunds",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "sec-cfg-8",
+              "name": "enableWebsiteEnrichment",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "sec-cfg-9",
+              "name": "vipSlackChannel",
+              "value": "vip-deal-flow",
+              "type": "string"
+            },
+            {
+              "id": "sec-cfg-10",
+              "name": "digestSlackChannel",
+              "value": "deal-digest",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sec-v2-settings",
+      "name": "Deal Flow Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -400,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json || {};\nconst splitCsv = (raw) => String(raw || '').split(',').map((s) => s.trim()).filter(Boolean);\nconst statesArray = splitCsv(cfg.states).map((s) => s.toUpperCase());\nconst industriesArray = splitCsv(cfg.industryGroups);\nconst minOfferingUsd = Math.max(0, Number(cfg.minOfferingUsd || 0));\nconst maxFilings = Math.max(1, Math.min(1000, Number(cfg.maxFilings || 20)));\n\nreturn [{\n  json: {\n    searchQuery: String(cfg.searchQuery || '').trim(),\n    statesArray,\n    industriesArray,\n    excludePooledFunds: cfg.excludePooledFunds !== false,\n    minOfferingUsd,\n    maxFilings,\n  }\n}];"
+      },
+      "id": "sec-v2-prepare",
+      "name": "Prepare SEC Filter Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~sec-edgar-form-d-scraper/run-sync-get-dataset-items?memory=256&timeout=120",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"searchQuery\": {{ JSON.stringify($json.searchQuery) }},\n  \"states\": {{ JSON.stringify($json.statesArray) }},\n  \"industryGroups\": {{ JSON.stringify($json.industriesArray) }},\n  \"excludePooledFunds\": {{ $json.excludePooledFunds }},\n  \"includeAmendments\": false,\n  \"minOfferingUsd\": {{ $json.minOfferingUsd }},\n  \"fetchXmlDetails\": true,\n  \"maxItems\": {{ $json.maxFilings }},\n  \"onlyNew\": true,\n  \"deltaBucket\": \"n8n-sec-dealflow\"\n}",
+        "options": {
+          "timeout": 150000
+        }
+      },
+      "id": "sec-v2-fetch",
+      "name": "Fetch SEC Form D Filings (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        120,
+        -20
+      ],
+      "onError": "continueErrorOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "SEC Form D fetch failed. Verify your Apify HTTP Header Auth token, actor activation, and remaining Apify usage limits."
+      },
+      "id": "sec-v2-stop-error",
+      "name": "Report SEC API Failure",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        360,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Deal Flow Settings').first().json || {};\nconst vipMin = Number(cfg.vipThresholdUsd || 5000000);\nconst staticData = $getWorkflowStaticData('global');\nconst seen = new Set(Array.isArray(staticData.seenAccessions) ? staticData.seenAccessions : []);\nconst runSeen = new Set();\nconst processedAt = new Date().toISOString();\n\nconst cleanCompany = (name) => String(name || '')\n  .replace(/,?\\s*\\b(inc|incorporated|corp|corporation|llc|ltd|limited|lp|llp|co|pbc|gmbh|pllc)\\b\\.?$/i, '')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nconst fmtMoney = (amt) => {\n  const n = Number(amt);\n  if (!n || n <= 0) return 'Indefinite';\n  if (n >= 1e9) return '$' + (n / 1e9).toFixed(2).replace(/\\.00$/, '') + 'B';\n  if (n >= 1e6) return '$' + (n / 1e6).toFixed(2).replace(/\\.00$/, '') + 'M';\n  if (n >= 1e3) return '$' + Math.round(n / 1e3) + 'K';\n  return '$' + n.toLocaleString();\n};\n\nconst records = [];\nfor (const item of $input.all()) {\n  const d = item.json || {};\n  const accessionId = String(d.id || d.accessionNumber || '').trim();\n  const entityName = String(d.entityName || '').trim();\n  if (!accessionId || !entityName) continue;\n  if (seen.has(accessionId) || runSeen.has(accessionId)) continue;\n  if (cfg.excludePooledFunds !== false && (d.isPooledFund || d.isRealEstate)) continue;\n\n  seen.add(accessionId);\n  runSeen.add(accessionId);\n\n  const offering = Number(d.totalOfferingUsd || 0);\n  const sold = Number(d.totalSoldUsd || 0);\n  const soldRatio = Number(d.soldRatioPct || (offering > 0 ? Math.round((sold / offering) * 100) : 0));\n  const investors = Number(d.investorCount || 0);\n  const hasPhone = Boolean(String(d.phoneNumber || '').trim());\n  const hasExec = Boolean(String(d.primaryContactName || '').trim());\n\n  let score = 15;\n  if (offering >= 10000000) score += 35;\n  else if (offering >= 5000000) score += 25;\n  else if (offering >= 1000000) score += 15;\n  if (soldRatio >= 50) score += 15;\n  if (d.isNewStartup) score += 15;\n  if (investors >= 3) score += 10;\n  if (hasPhone) score += 5;\n  if (hasExec) score += 5;\n  score = Math.min(100, score);\n\n  const dealTier = (offering >= vipMin || score >= 70) ? 'VIP' : 'Standard';\n  records.push({\n    processedAt,\n    accessionId,\n    filedDate: String(d.filedDate || ''),\n    companyName: entityName,\n    cleanCompanyName: cleanCompany(entityName),\n    dealTier,\n    dealScore: score,\n    industryGroup: String(d.industryGroup || 'Technology'),\n    state: String(d.state || ''),\n    totalOfferingUsd: offering,\n    offeringDisplay: fmtMoney(offering),\n    totalSoldUsd: sold,\n    soldRatioPct: soldRatio,\n    investorCount: investors,\n    isNewStartup: Boolean(d.isNewStartup),\n    primaryContactName: String(d.primaryContactName || ''),\n    phoneNumber: String(d.phoneNumber || ''),\n    offeringClarification: String(d.offeringClarification || ''),\n    edgarFilingUrl: String(d.edgarFilingUrl || d.xmlUrl || ''),\n    verifiedDomain: '',\n    primaryEmail: '',\n    emailProvider: '',\n    hasDmarc: false,\n    linkedinUrl: '',\n    techStack: '',\n    enrichmentStatus: 'Pending',\n  });\n}\n\nstaticData.seenAccessions = Array.from(seen).slice(-1500);\nrecords.sort((a, b) => b.dealScore - a.dealScore);\n\nreturn [{\n  json: {\n    hasNewDeals: records.length > 0,\n    count: records.length,\n    records,\n  }\n}];"
+      },
+      "id": "sec-v2-dedupe-score",
+      "name": "Dedupe, Score & Normalize Deals",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        360,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 3,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-has-new-deals",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.hasNewDeals }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sec-v2-any-new",
+      "name": "Any New Qualified Deals?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        600,
+        -80
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "sec-v2-quiet-exit",
+      "name": "Quiet Exit (No New Deals)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        840,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = ($input.first().json && $input.first().json.records) || [];\nreturn rows.map((r) => ({ json: r }));"
+      },
+      "id": "sec-v2-split-deals",
+      "name": "Split Deals for Processing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        840,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "sec-v2-loop-startups",
+      "name": "Loop Over Startups",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1080,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 3,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-enrich-enabled",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $('Deal Flow Settings').first().json.enableWebsiteEnrichment }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sec-v2-check-enrich-flag",
+      "name": "Check Enrichment Enabled",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1320,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://autocomplete.clearbit.com/v1/companies/suggest?query={{ encodeURIComponent($json.cleanCompanyName || '') }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "sec-v2-clearbit",
+      "name": "Lookup Company Domain",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        -20
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const deal = { ...($('Loop Over Startups').first().json || {}) };\nconst tokenize = (s) => (String(s || '').toLowerCase().match(/[a-z0-9]+/g) || []).filter((t) => t.length >= 2);\nconst dealTokens = tokenize(deal.cleanCompanyName);\n\nlet verifiedDomain = '';\nfor (const cand of $input.all()) {\n  const c = cand.json || {};\n  if (!c.domain || !c.name) continue;\n  const candTokens = tokenize(c.name);\n  if (dealTokens.length === 0 || candTokens.length === 0) continue;\n  const primaryDeal = dealTokens[0];\n  const matchesAll = dealTokens.every((t) => candTokens.includes(t));\n  const strongLeadMatch = candTokens[0] === primaryDeal && (dealTokens.length === 1 || candTokens.includes(dealTokens[1])) && candTokens.length <= dealTokens.length + 1;\n  if (matchesAll || strongLeadMatch) {\n    verifiedDomain = String(c.domain).toLowerCase().replace(/^www\\./, '').trim();\n    break;\n  }\n}\n\ndeal.verifiedDomain = verifiedDomain;\ndeal.enrichmentStatus = verifiedDomain ? 'Domain Verified' : 'No Verified Domain';\nreturn [{ json: deal }];"
+      },
+      "id": "sec-v2-verify-domain",
+      "name": "Verify Strict Domain Match",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const deal = { ...($('Loop Over Startups').first().json || {}) };\ndeal.verifiedDomain = '';\ndeal.enrichmentStatus = 'Domain Lookup Unavailable';\nreturn [{ json: deal }];"
+      },
+      "id": "sec-v2-lookup-fallback",
+      "name": "Domain Lookup Fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const deal = { ...($('Loop Over Startups').first().json || {}) };\ndeal.verifiedDomain = '';\ndeal.enrichmentStatus = 'Enrichment Disabled';\nreturn [{ json: deal }];"
+      },
+      "id": "sec-v2-skip-lookup",
+      "name": "Skip Domain Lookup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const baseDeals = $input.all().map((item) => item.json);\nconst domains = Array.from(new Set(baseDeals.map((d) => String(d.verifiedDomain || '').trim()).filter(Boolean)));\nreturn [{\n  json: {\n    hasDomains: domains.length > 0,\n    domains,\n    baseDeals,\n  }\n}];"
+      },
+      "id": "sec-v2-collect-domains",
+      "name": "Collect Verified Domains",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 3,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-any-domains",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.hasDomains }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sec-v2-any-domains",
+      "name": "Any Verified Domains?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1560,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~b2b-domain-contact-tech-enrichment/run-sync-get-dataset-items?memory=256&timeout=120",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"domains\": {{ JSON.stringify($json.domains) }},\n  \"crawlContactPages\": true,\n  \"checkMxDns\": true,\n  \"detectTechStack\": true,\n  \"maxItems\": {{ $json.domains.length }}\n}",
+        "options": {
+          "timeout": 150000
+        }
+      },
+      "id": "sec-v2-enrich-b2b",
+      "name": "Enrich Contacts, MX & Tech (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        -440
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const baseDeals = ($('Collect Verified Domains').first().json && $('Collect Verified Domains').first().json.baseDeals) || [];\nconst byDomain = {};\nfor (const item of $input.all()) {\n  const e = item.json || {};\n  if (e.domain) byDomain[String(e.domain).toLowerCase().replace(/^www\\./, '')] = e;\n}\n\nreturn baseDeals.map((deal) => {\n  const dom = String(deal.verifiedDomain || '').toLowerCase();\n  const hit = dom ? byDomain[dom] : null;\n  if (!hit) return { json: deal };\n  const emails = Array.isArray(hit.emails) ? hit.emails : [];\n  const linkedins = Array.isArray(hit.linkedinUrls) ? hit.linkedinUrls : [];\n  const techs = Array.isArray(hit.techStack) ? hit.techStack : [];\n  return {\n    json: {\n      ...deal,\n      primaryEmail: String(hit.primaryEmail || emails[0] || ''),\n      emailProvider: String(hit.emailProvider || ''),\n      hasDmarc: Boolean(hit.hasDmarc),\n      linkedinUrl: String(linkedins[0] || ''),\n      techStack: techs.slice(0, 8).join(', '),\n      enrichmentStatus: 'Enriched (Domain + Contacts)',\n    }\n  };\n});"
+      },
+      "id": "sec-v2-merge-enriched",
+      "name": "Merge Enriched B2B Contacts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2060,
+        -480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const baseDeals = ($('Collect Verified Domains').first().json && $('Collect Verified Domains').first().json.baseDeals) || [];\nreturn baseDeals.map((deal) => ({\n  json: {\n    ...deal,\n    enrichmentStatus: deal.verifiedDomain ? 'B2B API Error (Saved Form D)' : deal.enrichmentStatus,\n  }\n}));"
+      },
+      "id": "sec-v2-enrich-fallback",
+      "name": "Enrichment Error Fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2060,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const baseDeals = ($('Collect Verified Domains').first().json && $('Collect Verified Domains').first().json.baseDeals) || [];\nreturn baseDeals.map((deal) => ({ json: deal }));"
+      },
+      "id": "sec-v2-pass-unenriched",
+      "name": "Pass Form D Only Deals",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "VIP",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-tier-vip",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.dealTier }}",
+                    "rightValue": "VIP"
+                  }
+                ]
+              },
+              "renameOutput": true
+            },
+            {
+              "outputKey": "Standard",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-tier-std",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.dealTier }}",
+                    "rightValue": "Standard"
+                  }
+                ]
+              },
+              "renameOutput": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sec-v2-route-tier",
+      "name": "Route Deals by Tier",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2340,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Deal Flow Settings').first().json || {};\nconst clean = (s) => String(s || '').replace(/[<>|]/g, '').trim();\nreturn $input.all().map(({ json: d }) => {\n  const lines = [\n    `:rocket: *VIP SEC Form D Deal (${clean(d.offeringDisplay)}) — Score ${d.dealScore}/100*`,\n    `*Company:* ${clean(d.companyName)} (${clean(d.state)} · ${clean(d.industryGroup)})`,\n    `*Sold / Investors:* $${Number(d.totalSoldUsd || 0).toLocaleString()} (${d.soldRatioPct}%) · ${d.investorCount} investors`,\n    `*Executive:* ${clean(d.primaryContactName) || 'N/A'} | *Phone:* ${clean(d.phoneNumber) || 'N/A'}`,\n  ];\n  if (d.verifiedDomain) {\n    lines.push(`*Web & Contacts:* ${clean(d.verifiedDomain)} | Email: ${clean(d.primaryEmail) || '—'} | Mail: ${clean(d.emailProvider) || '—'}`);\n  }\n  if (d.linkedinUrl) lines.push(`*LinkedIn:* ${d.linkedinUrl}`);\n  if (d.offeringClarification) lines.push(`*Filing Notes:* ${clean(d.offeringClarification).slice(0, 180)}`);\n  lines.push(`<${d.edgarFilingUrl}|View Official SEC EDGAR Filing>`);\n  return {\n    json: {\n      slackChannel: cfg.vipSlackChannel || 'vip-deal-flow',\n      slackText: lines.join('\\n'),\n    }\n  };\n});"
+      },
+      "id": "sec-v2-format-vip-slack",
+      "name": "Format VIP Slack Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2620,
+        -460
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.slackChannel }}"
+        },
+        "text": "={{ $json.slackText }}",
+        "otherOptions": {}
+      },
+      "id": "sec-v2-send-vip-slack",
+      "name": "Send VIP Alert to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        -460
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "sec-v2-vip-slack-warn",
+      "name": "Slack VIP Alert Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3100,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "processedAt": "={{ $json.processedAt }}",
+            "filedDate": "={{ $json.filedDate }}",
+            "accessionId": "={{ $json.accessionId }}",
+            "companyName": "={{ $json.companyName }}",
+            "dealTier": "={{ $json.dealTier }}",
+            "dealScore": "={{ $json.dealScore }}",
+            "industryGroup": "={{ $json.industryGroup }}",
+            "state": "={{ $json.state }}",
+            "totalOfferingUsd": "={{ $json.totalOfferingUsd }}",
+            "totalSoldUsd": "={{ $json.totalSoldUsd }}",
+            "soldRatioPct": "={{ $json.soldRatioPct }}",
+            "investorCount": "={{ $json.investorCount }}",
+            "primaryContactName": "={{ $json.primaryContactName }}",
+            "phoneNumber": "={{ $json.phoneNumber }}",
+            "verifiedDomain": "={{ $json.verifiedDomain }}",
+            "primaryEmail": "={{ $json.primaryEmail }}",
+            "emailProvider": "={{ $json.emailProvider }}",
+            "hasDmarc": "={{ $json.hasDmarc }}",
+            "linkedinUrl": "={{ $json.linkedinUrl }}",
+            "techStack": "={{ $json.techStack }}",
+            "offeringClarification": "={{ $json.offeringClarification }}",
+            "enrichmentStatus": "={{ $json.enrichmentStatus }}",
+            "edgarFilingUrl": "={{ $json.edgarFilingUrl }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "processedAt",
+              "displayName": "processedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "filedDate",
+              "displayName": "filedDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "accessionId",
+              "displayName": "accessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "companyName",
+              "displayName": "companyName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "dealTier",
+              "displayName": "dealTier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "dealScore",
+              "displayName": "dealScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "industryGroup",
+              "displayName": "industryGroup",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "state",
+              "displayName": "state",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "totalOfferingUsd",
+              "displayName": "totalOfferingUsd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "totalSoldUsd",
+              "displayName": "totalSoldUsd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "soldRatioPct",
+              "displayName": "soldRatioPct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "investorCount",
+              "displayName": "investorCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "primaryContactName",
+              "displayName": "primaryContactName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phoneNumber",
+              "displayName": "phoneNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "verifiedDomain",
+              "displayName": "verifiedDomain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "primaryEmail",
+              "displayName": "primaryEmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "emailProvider",
+              "displayName": "emailProvider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hasDmarc",
+              "displayName": "hasDmarc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "linkedinUrl",
+              "displayName": "linkedinUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "techStack",
+              "displayName": "techStack",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offeringClarification",
+              "displayName": "offeringClarification",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "enrichmentStatus",
+              "displayName": "enrichmentStatus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "edgarFilingUrl",
+              "displayName": "edgarFilingUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "sec-v2-sheets-vip",
+      "name": "Log VIP Deals to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2620,
+        -260
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "sec-v2-vip-sheet-warn",
+      "name": "VIP Sheet Log Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2880,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "processedAt": "={{ $json.processedAt }}",
+            "filedDate": "={{ $json.filedDate }}",
+            "accessionId": "={{ $json.accessionId }}",
+            "companyName": "={{ $json.companyName }}",
+            "dealTier": "={{ $json.dealTier }}",
+            "dealScore": "={{ $json.dealScore }}",
+            "industryGroup": "={{ $json.industryGroup }}",
+            "state": "={{ $json.state }}",
+            "totalOfferingUsd": "={{ $json.totalOfferingUsd }}",
+            "totalSoldUsd": "={{ $json.totalSoldUsd }}",
+            "soldRatioPct": "={{ $json.soldRatioPct }}",
+            "investorCount": "={{ $json.investorCount }}",
+            "primaryContactName": "={{ $json.primaryContactName }}",
+            "phoneNumber": "={{ $json.phoneNumber }}",
+            "verifiedDomain": "={{ $json.verifiedDomain }}",
+            "primaryEmail": "={{ $json.primaryEmail }}",
+            "emailProvider": "={{ $json.emailProvider }}",
+            "hasDmarc": "={{ $json.hasDmarc }}",
+            "linkedinUrl": "={{ $json.linkedinUrl }}",
+            "techStack": "={{ $json.techStack }}",
+            "offeringClarification": "={{ $json.offeringClarification }}",
+            "enrichmentStatus": "={{ $json.enrichmentStatus }}",
+            "edgarFilingUrl": "={{ $json.edgarFilingUrl }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "processedAt",
+              "displayName": "processedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "filedDate",
+              "displayName": "filedDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "accessionId",
+              "displayName": "accessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "companyName",
+              "displayName": "companyName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "dealTier",
+              "displayName": "dealTier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "dealScore",
+              "displayName": "dealScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "industryGroup",
+              "displayName": "industryGroup",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "state",
+              "displayName": "state",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "totalOfferingUsd",
+              "displayName": "totalOfferingUsd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "totalSoldUsd",
+              "displayName": "totalSoldUsd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "soldRatioPct",
+              "displayName": "soldRatioPct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "investorCount",
+              "displayName": "investorCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "primaryContactName",
+              "displayName": "primaryContactName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phoneNumber",
+              "displayName": "phoneNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "verifiedDomain",
+              "displayName": "verifiedDomain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "primaryEmail",
+              "displayName": "primaryEmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "emailProvider",
+              "displayName": "emailProvider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hasDmarc",
+              "displayName": "hasDmarc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "linkedinUrl",
+              "displayName": "linkedinUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "techStack",
+              "displayName": "techStack",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "offeringClarification",
+              "displayName": "offeringClarification",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "enrichmentStatus",
+              "displayName": "enrichmentStatus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "edgarFilingUrl",
+              "displayName": "edgarFilingUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "sec-v2-sheets-std",
+      "name": "Log Standard Deals to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2620,
+        -40
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "sec-v2-std-sheet-warn",
+      "name": "Standard Sheet Log Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2880,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Deal Flow Settings').first().json || {};\nconst clean = (s) => String(s || '').replace(/[<>|]/g, '').trim();\nconst items = $input.all();\nif (items.length === 0) return [];\n\nconst lines = items.slice(0, 15).map(({ json: d }) => {\n  const dom = d.verifiedDomain ? ` · ${clean(d.verifiedDomain)}${d.primaryEmail ? ' (' + clean(d.primaryEmail) + ')' : ''}` : '';\n  return `• *${clean(d.companyName)}* (${clean(d.state)}) — ${clean(d.offeringDisplay)} [Score ${d.dealScore}]${dom} — <${d.edgarFilingUrl}|SEC Form D>`;\n});\n\nreturn [{\n  json: {\n    slackChannel: cfg.digestSlackChannel || 'deal-digest',\n    digestText: `:bar_chart: *Daily Emerging SEC Form D Digest (${items.length} deals)*\\n\\n${lines.join('\\n')}`,\n  }\n}];"
+      },
+      "id": "sec-v2-build-digest",
+      "name": "Build Daily Deal Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2620,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.slackChannel }}"
+        },
+        "text": "={{ $json.digestText }}",
+        "otherOptions": {}
+      },
+      "id": "sec-v2-send-digest",
+      "name": "Send Digest Alert to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        140
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "sec-v2-digest-warn",
+      "name": "Slack Digest Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3100,
+        180
+      ]
+    }
+  ],
+  "connections": {
+    "Weekdays 09:00": {
+      "main": [
+        [
+          {
+            "node": "Deal Flow Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Manual Check": {
+      "main": [
+        [
+          {
+            "node": "Deal Flow Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deal Flow Settings": {
+      "main": [
+        [
+          {
+            "node": "Prepare SEC Filter Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare SEC Filter Payload": {
+      "main": [
+        [
+          {
+            "node": "Fetch SEC Form D Filings (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch SEC Form D Filings (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Dedupe, Score & Normalize Deals",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report SEC API Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedupe, Score & Normalize Deals": {
+      "main": [
+        [
+          {
+            "node": "Any New Qualified Deals?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any New Qualified Deals?": {
+      "main": [
+        [
+          {
+            "node": "Split Deals for Processing",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Quiet Exit (No New Deals)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Deals for Processing": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Startups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Startups": {
+      "main": [
+        [
+          {
+            "node": "Collect Verified Domains",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check Enrichment Enabled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Enrichment Enabled": {
+      "main": [
+        [
+          {
+            "node": "Lookup Company Domain",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip Domain Lookup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Company Domain": {
+      "main": [
+        [
+          {
+            "node": "Verify Strict Domain Match",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Domain Lookup Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Strict Domain Match": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Startups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Domain Lookup Fallback": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Startups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip Domain Lookup": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Startups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Verified Domains": {
+      "main": [
+        [
+          {
+            "node": "Any Verified Domains?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Verified Domains?": {
+      "main": [
+        [
+          {
+            "node": "Enrich Contacts, MX & Tech (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pass Form D Only Deals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich Contacts, MX & Tech (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Merge Enriched B2B Contacts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enrichment Error Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Enriched B2B Contacts": {
+      "main": [
+        [
+          {
+            "node": "Route Deals by Tier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrichment Error Fallback": {
+      "main": [
+        [
+          {
+            "node": "Route Deals by Tier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pass Form D Only Deals": {
+      "main": [
+        [
+          {
+            "node": "Route Deals by Tier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Deals by Tier": {
+      "main": [
+        [
+          {
+            "node": "Format VIP Slack Brief",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log VIP Deals to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Standard Deals to Sheets",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Daily Deal Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format VIP Slack Brief": {
+      "main": [
+        [
+          {
+            "node": "Send VIP Alert to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send VIP Alert to Slack": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Slack VIP Alert Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log VIP Deals to Sheets": {
+      "main": [
+        [],
+        [
+          {
+            "node": "VIP Sheet Log Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Standard Deals to Sheets": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Standard Sheet Log Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Daily Deal Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Digest Alert to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Digest Alert to Slack": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Slack Digest Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

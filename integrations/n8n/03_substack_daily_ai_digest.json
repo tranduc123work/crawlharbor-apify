@@ -1,0 +1,1079 @@
+{
+  "name": "Substack Newsletter Intelligence: Signal Scoring, AI Summary Prep & Slack + Sheets",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Substack Newsletter Intelligence: Signal Scoring, AI Summary Prep & Slack + Sheets\n\n### Who's it for\nFounders, researchers, and product/AI teams tracking key Substack publications without inbox clutter—scoring high-engagement issues, generating ready-to-use `aiSummaryPrompt` chunks, and archiving clean text in Google Sheets.\n\n### How it works\n1. **Daily 08:00** or **Run Manual Digest** loads **Newsletter Digest Settings** (publication URLs, highlight keywords, reaction threshold, Slack channels).\n2. **Fetch New Substack Posts (Apify)** calls `crawlharbor/substack-newsletter-archive-scraper` (`256 MB` RAM) with `onlyNew: true` and routes API errors to **Report Substack API Error**.\n3. **Dedupe & Score Newsletter Issues** skips previously digested post IDs via `$getWorkflowStaticData('global')`, computes engagement/topic scores (`0–100`), builds clean reading excerpts + `aiSummaryPrompt`, and exits quietly via **Quiet Exit (No New Issues)** when empty.\n4. **Route Issues by Signal** sends **Featured** high-signal posts straight to Slack + Sheets, while archiving **Digest** posts to Sheets + one bundled daily Slack message.\n\n### Setup\n1. Enable the Actor at https://apify.com/crawlharbor/substack-newsletter-archive-scraper?utm_source=n8n&utm_medium=template&utm_campaign=substack_digest and copy your token.\n2. Attach an **HTTP Header Auth** credential (`Name: Authorization`, `Value: Bearer YOUR_APIFY_TOKEN`) to **Fetch New Substack Posts (Apify)**.\n3. Connect **Slack** (`chat:write`, `channels:read`) and **Google Sheets** (Spreadsheet/Tab; Row 1 headers: `processedAt`, `postId`, `publication`, `title`, `authors`, `issueTier`, `signalScore`, `matchedKeywords`, `wordCount`, `readingTimeMinutes`, `reactionCount`, `commentCount`, `publishedAt`, `cleanExcerpt`, `aiSummaryPrompt`, `url`).\n4. Edit **Newsletter Digest Settings** and Workflow Timezone before activating.\n\n### How to customize\n- Add an OpenAI/Claude node after **Format Featured Issue Brief** using `$json.aiSummaryPrompt` for automatic bullet summaries.",
+        "height": 740,
+        "width": 460,
+        "color": 4
+      },
+      "id": "st-ov",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -440,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Central Policy & Substack Archive Pull\nDual triggers feed **Newsletter Digest Settings** and fetch unread free posts (`onlyNew: true`) with error protection.",
+        "height": 440,
+        "width": 860,
+        "color": 7
+      },
+      "id": "st-1",
+      "name": "Sticky Note - 1. Config & Apify Fetch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Dedupe, Engagement Scoring & RAG Chunking\nPrevents repeat alerts via static data, scores reactions/comments/keywords (`0–100`), and prepares clean text excerpts.",
+        "height": 480,
+        "width": 760,
+        "color": 5
+      },
+      "id": "st-2",
+      "name": "Sticky Note - 2. Dedupe & Scoring",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        960,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Featured Brief vs Bundled Digest + Archive\nRoutes high-signal reads to instant Slack + Sheets and bundles standard reads into a single Slack digest.",
+        "height": 580,
+        "width": 860,
+        "color": 6
+      },
+      "id": "st-3",
+      "name": "Sticky Note - 3. Tiered Slack & Sheets Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      },
+      "id": "trig-sched",
+      "name": "Daily 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        100,
+        140
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "trig-man",
+      "name": "Run Manual Digest",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-1",
+              "name": "publications",
+              "value": "https://www.astralcodexten.com, https://www.oneusefulthing.org",
+              "type": "string"
+            },
+            {
+              "id": "cfg-2",
+              "name": "highlightKeywords",
+              "value": "ai, agent, llm, benchmark, safety, market, launch",
+              "type": "string"
+            },
+            {
+              "id": "cfg-3",
+              "name": "minReactionsForFeatured",
+              "value": 80,
+              "type": "number"
+            },
+            {
+              "id": "cfg-4",
+              "name": "freeOnly",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-5",
+              "name": "withinDays",
+              "value": 7,
+              "type": "number"
+            },
+            {
+              "id": "cfg-6",
+              "name": "maxItems",
+              "value": 15,
+              "type": "number"
+            },
+            {
+              "id": "cfg-7",
+              "name": "featuredSlackChannel",
+              "value": "featured-reading",
+              "type": "string"
+            },
+            {
+              "id": "cfg-8",
+              "name": "digestSlackChannel",
+              "value": "reading-digest",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cfg",
+      "name": "Newsletter Digest Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        320,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json || {};\nconst publications = String(cfg.publications || '').split(',').map((s) => s.trim()).filter(Boolean);\nreturn [{\n  json: {\n    publications,\n    freeOnly: cfg.freeOnly !== false,\n    withinDays: Math.max(1, Number(cfg.withinDays || 7)),\n    maxItems: Math.max(1, Math.min(200, Number(cfg.maxItems || 15))),\n  }\n}];"
+      },
+      "id": "prep",
+      "name": "Prepare Substack Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~substack-newsletter-archive-scraper/run-sync-get-dataset-items?memory=256&timeout=120",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"publications\": {{ JSON.stringify($json.publications) }},\n  \"sortBy\": \"new\",\n  \"freeOnly\": {{ $json.freeOnly }},\n  \"withinDays\": {{ $json.withinDays }},\n  \"includeFullText\": true,\n  \"maxItems\": {{ $json.maxItems }},\n  \"onlyNew\": true\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "http",
+      "name": "Fetch New Substack Posts (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        220
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "Substack fetch failed. Verify your Apify HTTP Header Auth token and publication URLs."
+      },
+      "id": "err",
+      "name": "Report Substack API Error",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Newsletter Digest Settings').first().json || {};\nconst minFeat = Number(cfg.minReactionsForFeatured || 80);\nconst kwList = String(cfg.highlightKeywords || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);\nconst staticData = $getWorkflowStaticData('global');\nconst seen = new Set(Array.isArray(staticData.seenPostIds) ? staticData.seenPostIds : []);\nconst runSeen = new Set();\nconst processedAt = new Date().toISOString();\n\nconst records = [];\nfor (const item of $input.all()) {\n  const p = item.json || {};\n  const id = String(p.id || p.url || '').trim();\n  const title = String(p.title || '').trim();\n  if (!id || !title || seen.has(id) || runSeen.has(id)) continue;\n  seen.add(id);\n  runSeen.add(id);\n\n  const rawBody = String(p.markdownText || p.text || p.excerpt || '').replace(/\\s+/g, ' ').trim();\n  const haystack = `${title} ${p.subtitle || ''} ${rawBody.slice(0, 1200)}`.toLowerCase();\n  const matchedKw = kwList.filter((k) => haystack.includes(k));\n  const reactions = Number(p.reactionCount || 0);\n  const comments = Number(p.commentCount || 0);\n  const restacks = Number(p.restackCount || 0);\n\n  let score = 15 + Math.min(40, Math.round(reactions / 5)) + Math.min(20, comments + restacks * 2);\n  score += Math.min(25, matchedKw.length * 10);\n  score = Math.min(100, score);\n\n  const issueTier = (reactions >= minFeat || score >= 65) ? 'Featured' : 'Digest';\n  const authors = Array.isArray(p.authors) ? p.authors.join(', ') : String(p.authors || '');\n\n  records.push({\n    processedAt,\n    postId: id,\n    publication: String(p.publicationName || p.publication || ''),\n    title,\n    authors,\n    issueTier,\n    signalScore: score,\n    matchedKeywords: matchedKw.join(', '),\n    wordCount: Number(p.wordCount || 0),\n    readingTimeMinutes: Number(p.readingTimeMinutes || 0),\n    reactionCount: reactions,\n    commentCount: comments,\n    publishedAt: String(p.publishedAt || ''),\n    cleanExcerpt: rawBody.slice(0, 500),\n    aiSummaryPrompt: `Summarize in 5 bullets:\\n${title}\\n\\n${rawBody.slice(0, 4500)}`,\n    url: String(p.url || ''),\n  });\n}\n\nstaticData.seenPostIds = Array.from(seen).slice(-1500);\nrecords.sort((a, b) => b.signalScore - a.signalScore);\nreturn [{ json: { hasIssues: records.length > 0, count: records.length, records } }];"
+      },
+      "id": "score",
+      "name": "Dedupe & Score Newsletter Issues",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 3,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-if-any",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.hasIssues }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if-any",
+      "name": "Any New Issues?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1220,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "noop-empty",
+      "name": "Quiet Exit (No New Issues)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = ($input.first().json && $input.first().json.records) || [];\nreturn rows.map((r) => ({ json: r }));"
+      },
+      "id": "split",
+      "name": "Split Newsletter Issues",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "Featured",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-sw-0",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.issueTier }}",
+                    "rightValue": "Featured"
+                  }
+                ]
+              },
+              "renameOutput": true
+            },
+            {
+              "outputKey": "Digest",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-sw-1",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.issueTier }}",
+                    "rightValue": "Digest"
+                  }
+                ]
+              },
+              "renameOutput": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sw",
+      "name": "Route Issues by Signal",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1800,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Newsletter Digest Settings').first().json || {};\nconst clean = (s) => String(s || '').replace(/[<>|]/g, '').trim();\nreturn $input.all().map(({ json: p }) => ({\n  json: {\n    slackChannel: cfg.featuredSlackChannel || 'featured-reading',\n    slackText: `:bookmark: *Featured Substack Issue (Score ${p.signalScore}/100) — ${clean(p.title)}*\\n*Publication:* ${clean(p.publication)} | *Reading:* ${p.readingTimeMinutes || '?'}m (${p.wordCount || '?'} words) | *Engagement:* ${p.reactionCount} likes · ${p.commentCount} comments\\n${p.matchedKeywords ? `*Topics:* ${clean(p.matchedKeywords)}\\n` : ''}> ${clean(p.cleanExcerpt).slice(0, 280)}...\\n<${p.url}|Read Full Issue>`,\n  }\n}));"
+      },
+      "id": "t1-fmt",
+      "name": "Format Featured Issue Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.slackChannel }}"
+        },
+        "text": "={{ $json.slackText }}",
+        "otherOptions": {}
+      },
+      "id": "t1-slk",
+      "name": "Send Featured Issue (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2260,
+        60
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "t1-snoop",
+      "name": "Featured Slack Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2440,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "processedAt": "={{ $json.processedAt }}",
+            "postId": "={{ $json.postId }}",
+            "publication": "={{ $json.publication }}",
+            "title": "={{ $json.title }}",
+            "authors": "={{ $json.authors }}",
+            "issueTier": "={{ $json.issueTier }}",
+            "signalScore": "={{ $json.signalScore }}",
+            "matchedKeywords": "={{ $json.matchedKeywords }}",
+            "wordCount": "={{ $json.wordCount }}",
+            "readingTimeMinutes": "={{ $json.readingTimeMinutes }}",
+            "reactionCount": "={{ $json.reactionCount }}",
+            "commentCount": "={{ $json.commentCount }}",
+            "publishedAt": "={{ $json.publishedAt }}",
+            "cleanExcerpt": "={{ $json.cleanExcerpt }}",
+            "aiSummaryPrompt": "={{ $json.aiSummaryPrompt }}",
+            "url": "={{ $json.url }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "processedAt",
+              "displayName": "processedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "postId",
+              "displayName": "postId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "publication",
+              "displayName": "publication",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "authors",
+              "displayName": "authors",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "issueTier",
+              "displayName": "issueTier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "signalScore",
+              "displayName": "signalScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "matchedKeywords",
+              "displayName": "matchedKeywords",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wordCount",
+              "displayName": "wordCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "readingTimeMinutes",
+              "displayName": "readingTimeMinutes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reactionCount",
+              "displayName": "reactionCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "commentCount",
+              "displayName": "commentCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "publishedAt",
+              "displayName": "publishedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cleanExcerpt",
+              "displayName": "cleanExcerpt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "aiSummaryPrompt",
+              "displayName": "aiSummaryPrompt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "t1-gs",
+      "name": "Log Featured Issues (Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2040,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "t1-gnoop",
+      "name": "Featured Sheet Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2260,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "processedAt": "={{ $json.processedAt }}",
+            "postId": "={{ $json.postId }}",
+            "publication": "={{ $json.publication }}",
+            "title": "={{ $json.title }}",
+            "authors": "={{ $json.authors }}",
+            "issueTier": "={{ $json.issueTier }}",
+            "signalScore": "={{ $json.signalScore }}",
+            "matchedKeywords": "={{ $json.matchedKeywords }}",
+            "wordCount": "={{ $json.wordCount }}",
+            "readingTimeMinutes": "={{ $json.readingTimeMinutes }}",
+            "reactionCount": "={{ $json.reactionCount }}",
+            "commentCount": "={{ $json.commentCount }}",
+            "publishedAt": "={{ $json.publishedAt }}",
+            "cleanExcerpt": "={{ $json.cleanExcerpt }}",
+            "aiSummaryPrompt": "={{ $json.aiSummaryPrompt }}",
+            "url": "={{ $json.url }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "processedAt",
+              "displayName": "processedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "postId",
+              "displayName": "postId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "publication",
+              "displayName": "publication",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "authors",
+              "displayName": "authors",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "issueTier",
+              "displayName": "issueTier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "signalScore",
+              "displayName": "signalScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "matchedKeywords",
+              "displayName": "matchedKeywords",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "wordCount",
+              "displayName": "wordCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "readingTimeMinutes",
+              "displayName": "readingTimeMinutes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reactionCount",
+              "displayName": "reactionCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "commentCount",
+              "displayName": "commentCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "publishedAt",
+              "displayName": "publishedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cleanExcerpt",
+              "displayName": "cleanExcerpt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "aiSummaryPrompt",
+              "displayName": "aiSummaryPrompt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "t2-gs",
+      "name": "Log Digest Issues (Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2040,
+        340
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "t2-gnoop",
+      "name": "Digest Sheet Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2260,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Newsletter Digest Settings').first().json || {};\nconst clean = (s) => String(s || '').replace(/[<>|]/g, '').trim();\nconst items = $input.all();\nif (items.length === 0) return [];\nconst lines = items.slice(0, 15).map(({ json: p }) =>\n  `• *${clean(p.publication)}:* <${p.url}|${clean(p.title)}> (${p.readingTimeMinutes || '?'}m, ${p.reactionCount} likes)`\n);\nreturn [{ json: { slackChannel: cfg.digestSlackChannel || 'reading-digest', digestText: `:newspaper: *Daily Substack Reading Digest (${items.length} issues)*\\n\\n${lines.join('\\n')}` } }];"
+      },
+      "id": "t2-dig",
+      "name": "Build Bundled Newsletter Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.slackChannel }}"
+        },
+        "text": "={{ $json.digestText }}",
+        "otherOptions": {}
+      },
+      "id": "t2-slk",
+      "name": "Send Bundled Digest (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2260,
+        480
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "t2-snoop",
+      "name": "Digest Slack Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2440,
+        480
+      ]
+    }
+  ],
+  "connections": {
+    "Daily 08:00": {
+      "main": [
+        [
+          {
+            "node": "Newsletter Digest Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Manual Digest": {
+      "main": [
+        [
+          {
+            "node": "Newsletter Digest Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Newsletter Digest Settings": {
+      "main": [
+        [
+          {
+            "node": "Prepare Substack Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Substack Request": {
+      "main": [
+        [
+          {
+            "node": "Fetch New Substack Posts (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch New Substack Posts (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Dedupe & Score Newsletter Issues",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report Substack API Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedupe & Score Newsletter Issues": {
+      "main": [
+        [
+          {
+            "node": "Any New Issues?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any New Issues?": {
+      "main": [
+        [
+          {
+            "node": "Split Newsletter Issues",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Quiet Exit (No New Issues)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Newsletter Issues": {
+      "main": [
+        [
+          {
+            "node": "Route Issues by Signal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Issues by Signal": {
+      "main": [
+        [
+          {
+            "node": "Format Featured Issue Brief",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Featured Issues (Sheets)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Digest Issues (Sheets)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Bundled Newsletter Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Featured Issue Brief": {
+      "main": [
+        [
+          {
+            "node": "Send Featured Issue (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Featured Issue (Slack)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Featured Slack Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Featured Issues (Sheets)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Featured Sheet Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Digest Issues (Sheets)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Digest Sheet Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Bundled Newsletter Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Bundled Digest (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Bundled Digest (Slack)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Digest Slack Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    "Content",
+    "AI",
+    "Research",
+    "Newsletters",
+    "Apify",
+    "Slack",
+    "Google Sheets"
+  ]
+}

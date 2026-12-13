@@ -1,0 +1,1447 @@
+{
+  "name": "B2B Hiring Intent & Domain Enrichment Engine (Multi-ATS -> Contacts -> Slack + Sheets)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## B2B Hiring Intent & Domain Enrichment Engine (Multi-ATS -> Contacts, MX & Tech -> Slack + Sheets)\n\n### Who's it for\nB2B SaaS SDR/RevOps teams and technical recruiters converting live engineering/AI job openings into verified buying-signal accounts enriched with emails, DMARC status, LinkedIn URLs, and tech stack.\n\n### How it works\n1. **Weekdays 08:30** or **Run Manual Scan** loads **Account Intent Settings** (ATS targets or 50 built-in tech boards, role keywords, minimum hiring score, and Slack channels).\n2. **Scrape Live ATS Roles (Apify)** queries `crawlharbor/multi-ats-career-sites-jobs-api` (`256 MB` RAM) with `onlyNew: true` and routes API failures to **Report ATS API Error**.\n3. **Group & Score Hiring Accounts** aggregates open jobs by company, skips seen accounts via `$getWorkflowStaticData('global')`, scores hiring intent (`0–100`), and exits via **Quiet Exit (No New Accounts)** when empty.\n4. **Loop Over Hiring Accounts** extracts non-ATS domains or resolves websites via Clearbit Autocomplete with strict entity-name token matching.\n5. **Enrich Contacts, MX & Tech (Apify)** batch-enriches verified domains via `crawlharbor/b2b-domain-contact-tech-enrichment` and routes **Hot Account** leads to Slack + Sheets and **Pipeline** leads to Sheets + daily digest.\n\n### Setup\n1. Enable both Apify Actors (`multi-ats-career-sites-jobs-api` & `b2b-domain-contact-tech-enrichment`) at https://apify.com/crawlharbor/multi-ats-career-sites-jobs-api?utm_source=n8n&utm_medium=template&utm_campaign=multi_ats_b2b_pipeline and copy your token.\n2. Attach a shared **HTTP Header Auth** credential (`Name: Authorization`, `Value: Bearer YOUR_APIFY_TOKEN`) to both **Apify HTTP Request** nodes.\n3. Connect **Slack** (`chat:write`, `channels:read`) and **Google Sheets** (Spreadsheet/Tab; Row 1 headers: `processedAt`, `companyName`, `platform`, `intentTier`, `intentScore`, `openRolesCount`, `topRoles`, `maxSalaryUsd`, `remoteRolesCount`, `verifiedDomain`, `primaryEmail`, `emailProvider`, `hasDmarc`, `linkedinUrl`, `techStack`, `enrichmentStatus`, `careersUrl`).\n4. Review **Account Intent Settings** and Workflow Timezone before activating.\n\n### How to customize\n- Leave `targets` blank to scan all 50 built-in tech career boards, or list handles like `greenhouse:stripe, ashby:linear, lever:mistral`.",
+        "height": 760,
+        "width": 460,
+        "color": 4
+      },
+      "id": "st-02-ov",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -440,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Central Policy & Live ATS Scrape\nDual triggers feed **Account Intent Settings** and query `multi-ats-career-sites-jobs-api` (`onlyNew: true`) with error routing.",
+        "height": 440,
+        "width": 860,
+        "color": 7
+      },
+      "id": "st-02-1",
+      "name": "Sticky Note - 1. Config & ATS Scan",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Group by Company, Score Intent & Resolve Domains\nDeduplicates seen companies via static data, scores hiring velocity + salary, resolves real domains past ATS hosts, and rejects false matches.",
+        "height": 560,
+        "width": 1160,
+        "color": 5
+      },
+      "id": "st-02-2",
+      "name": "Sticky Note - 2. Dedupe & Strict Domain Loop",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        960,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Batch Enrich & Switch Routing\nRuns `b2b-domain-contact-tech-enrichment` once per batch (`linkedinUrls[0]`, emails, MX/DMARC, tech stack) and routes Hot Accounts vs Pipeline leads.",
+        "height": 620,
+        "width": 1300,
+        "color": 6
+      },
+      "id": "st-02-3",
+      "name": "Sticky Note - 3. Batch Enrich & Intent Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2160,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 8 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "trig-02-sched",
+      "name": "Weekdays 08:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        100,
+        140
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "trig-02-man",
+      "name": "Run Manual Scan",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "set-02-cfg-1",
+              "name": "targets",
+              "value": "greenhouse:stripe, ashby:linear, ashby:ramp",
+              "type": "string"
+            },
+            {
+              "id": "set-02-cfg-2",
+              "name": "includeBuiltInDirectory",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "set-02-cfg-3",
+              "name": "searchQuery",
+              "value": "AI",
+              "type": "string"
+            },
+            {
+              "id": "set-02-cfg-4",
+              "name": "remoteOnly",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "set-02-cfg-5",
+              "name": "minRolesForHot",
+              "value": 2,
+              "type": "number"
+            },
+            {
+              "id": "set-02-cfg-6",
+              "name": "maxJobsToFetch",
+              "value": 50,
+              "type": "number"
+            },
+            {
+              "id": "set-02-cfg-7",
+              "name": "enableDomainLookup",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "set-02-cfg-8",
+              "name": "hotSlackChannel",
+              "value": "sales-buying-signals",
+              "type": "string"
+            },
+            {
+              "id": "set-02-cfg-9",
+              "name": "digestSlackChannel",
+              "value": "outbound-digest",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-02-cfg",
+      "name": "Account Intent Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        320,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json || {};\nconst targets = String(cfg.targets || '').split(',').map((s) => s.trim()).filter(Boolean);\nreturn [{\n  json: {\n    targets,\n    includeBuiltInDirectory: targets.length === 0 ? true : Boolean(cfg.includeBuiltInDirectory),\n    searchQuery: String(cfg.searchQuery || '').trim(),\n    remoteOnly: Boolean(cfg.remoteOnly),\n    maxItems: Math.max(1, Math.min(1000, Number(cfg.maxJobsToFetch || 50))),\n  }\n}];"
+      },
+      "id": "code-02-prep",
+      "name": "Prepare ATS Query Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~multi-ats-career-sites-jobs-api/run-sync-get-dataset-items?memory=256&timeout=120",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"targets\": {{ JSON.stringify($json.targets) }},\n  \"includeBuiltInDirectory\": {{ $json.includeBuiltInDirectory }},\n  \"searchQuery\": {{ JSON.stringify($json.searchQuery) }},\n  \"remoteOnly\": {{ $json.remoteOnly }},\n  \"includeFullDescription\": false,\n  \"maxItems\": {{ $json.maxItems }},\n  \"onlyNew\": true\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "http-02-ats",
+      "name": "Scrape Live ATS Roles (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        220
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "Multi-ATS scrape failed. Verify your Apify HTTP Header Auth token and actor activation."
+      },
+      "id": "err-02-ats",
+      "name": "Report ATS API Error",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Account Intent Settings').first().json || {};\nconst minHot = Math.max(1, Number(cfg.minRolesForHot || 2));\nconst staticData = $getWorkflowStaticData('global');\nconst seenCompanies = new Set(Array.isArray(staticData.seenCompanies) ? staticData.seenCompanies : []);\nconst processedAt = new Date().toISOString();\n\nconst atsHosts = [\n  'greenhouse.io', 'lever.co', 'ashbyhq.com', 'workable.com',\n  'smartrecruiters.com', 'recruitee.com', 'personio.de', 'personio.com'\n];\n\nconst byKey = new Map();\nfor (const item of $input.all()) {\n  const j = item.json || {};\n  if (!j.title) continue;\n  const rawName = String(j.companyName || j.companySlug || '').trim();\n  if (!rawName) continue;\n  const key = rawName.toLowerCase().replace(/[^a-z0-9]+/g, '');\n  if (!key || seenCompanies.has(key)) continue;\n\n  if (!byKey.has(key)) {\n    byKey.set(key, {\n      key,\n      companyName: rawName,\n      platform: String(j.platform || ''),\n      roles: [],\n      remoteCount: 0,\n      maxSalaryUsd: 0,\n      directDomain: '',\n      careersUrl: String(j.url || j.applyUrl || ''),\n    });\n  }\n  const acc = byKey.get(key);\n  acc.roles.push(String(j.title).trim());\n  if (j.remote || String(j.workArrangement || '').toLowerCase() === 'remote') acc.remoteCount += 1;\n  const sal = Number(j.salaryAnnualUsdMax || j.salaryAnnualUsdMin || 0);\n  if (sal > acc.maxSalaryUsd) acc.maxSalaryUsd = sal;\n\n  if (!acc.directDomain) {\n    for (const candidateUrl of [j.applyUrl, j.url]) {\n      if (!candidateUrl) continue;\n      try {\n        const host = new URL(candidateUrl).hostname.toLowerCase().replace(/^www\\./, '');\n        if (host && !atsHosts.some((h) => host === h || host.endsWith('.' + h))) {\n          acc.directDomain = host;\n          break;\n        }\n      } catch (e) {}\n    }\n  }\n}\n\nconst accounts = [];\nfor (const acc of byKey.values()) {\n  seenCompanies.add(acc.key);\n  const openRolesCount = acc.roles.length;\n  const hasSeniorOrLead = acc.roles.some((r) => /\\b(staff|principal|lead|head|director|vp|senior|ai|ml)\\b/i.test(r));\n  let score = 20 + Math.min(35, openRolesCount * 10);\n  if (acc.maxSalaryUsd >= 180000) score += 20;\n  else if (acc.maxSalaryUsd >= 120000) score += 10;\n  if (hasSeniorOrLead) score += 15;\n  if (acc.remoteCount > 0) score += 10;\n  score = Math.min(100, score);\n\n  const intentTier = (openRolesCount >= minHot || score >= 65) ? 'Hot Account' : 'Pipeline';\n  accounts.push({\n    processedAt,\n    companyName: acc.companyName,\n    cleanCompanyName: acc.companyName.replace(/,?\\s*\\b(inc|corp|llc|ltd|limited)\\b\\.?$/i, '').trim(),\n    platform: acc.platform,\n    intentTier,\n    intentScore: score,\n    openRolesCount,\n    topRoles: acc.roles.slice(0, 5).join(' | '),\n    maxSalaryUsd: acc.maxSalaryUsd,\n    remoteRolesCount: acc.remoteCount,\n    verifiedDomain: acc.directDomain,\n    primaryEmail: '',\n    emailProvider: '',\n    hasDmarc: false,\n    linkedinUrl: '',\n    techStack: '',\n    enrichmentStatus: acc.directDomain ? 'Domain From ATS URL' : 'Needs Lookup',\n    careersUrl: acc.careersUrl,\n  });\n}\n\nstaticData.seenCompanies = Array.from(seenCompanies).slice(-1500);\naccounts.sort((a, b) => b.intentScore - a.intentScore);\n\nreturn [{ json: { hasAccounts: accounts.length > 0, count: accounts.length, accounts } }];"
+      },
+      "id": "code-02-group",
+      "name": "Group & Score Hiring Accounts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 3,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-if-02-any",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.hasAccounts }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if-02-any",
+      "name": "Any New Hiring Accounts?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1220,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "noop-02-empty",
+      "name": "Quiet Exit (No New Accounts)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = ($input.first().json && $input.first().json.accounts) || [];\nreturn rows.map((r) => ({ json: r }));"
+      },
+      "id": "code-02-split",
+      "name": "Split Hiring Accounts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "loop-02",
+      "name": "Loop Over Hiring Accounts",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1640,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 3,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-if-02-lookup",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ !$json.verifiedDomain && $('Account Intent Settings').first().json.enableDomainLookup }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if-02-lookup",
+      "name": "Needs Clearbit Domain Lookup?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1640,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://autocomplete.clearbit.com/v1/companies/suggest?query={{ encodeURIComponent($json.cleanCompanyName || '') }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "http-02-cb",
+      "name": "Lookup Domain (Clearbit)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1860,
+        260
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const acc = { ...($('Loop Over Hiring Accounts').first().json || {}) };\nconst tokenize = (s) => (String(s || '').toLowerCase().match(/[a-z0-9]+/g) || []).filter((t) => t.length >= 2);\nconst accTokens = tokenize(acc.cleanCompanyName);\n\nlet domain = '';\nfor (const cand of $input.all()) {\n  const c = cand.json || {};\n  if (!c.domain || !c.name) continue;\n  const candTokens = tokenize(c.name);\n  if (accTokens.length === 0 || candTokens.length === 0) continue;\n  const exactAll = accTokens.every((t) => candTokens.includes(t));\n  const strongLead = candTokens[0] === accTokens[0] && (accTokens.length === 1 || candTokens.includes(accTokens[1])) && candTokens.length <= accTokens.length + 1;\n  if (exactAll || strongLead) {\n    domain = String(c.domain).toLowerCase().replace(/^www\\./, '').trim();\n    break;\n  }\n}\n\nacc.verifiedDomain = domain;\nacc.enrichmentStatus = domain ? 'Domain Verified' : 'No Verified Domain';\nreturn [{ json: acc }];"
+      },
+      "id": "code-02-verify",
+      "name": "Verify Strict Domain Match",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2040,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const acc = { ...($('Loop Over Hiring Accounts').first().json || {}) };\nif (!acc.verifiedDomain) acc.enrichmentStatus = 'ATS Only (No Domain Lookup)';\nreturn [{ json: acc }];"
+      },
+      "id": "code-02-cbfall",
+      "name": "Keep ATS Account Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1860,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const accounts = $input.all().map((i) => i.json);\nconst domains = Array.from(new Set(accounts.map((a) => String(a.verifiedDomain || '').trim()).filter(Boolean)));\nreturn [{ json: { hasDomains: domains.length > 0, domains, accounts } }];"
+      },
+      "id": "code-02-collect",
+      "name": "Collect Verified Domains",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 3,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-if-02-doms",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.hasDomains }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if-02-doms",
+      "name": "Any Verified Domains?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2400,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/crawlharbor~b2b-domain-contact-tech-enrichment/run-sync-get-dataset-items?memory=256&timeout=120",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"domains\": {{ JSON.stringify($json.domains) }},\n  \"crawlContactPages\": true,\n  \"checkMxDns\": true,\n  \"detectTechStack\": true,\n  \"maxItems\": {{ $json.domains.length }}\n}",
+        "options": {
+          "timeout": 150000
+        }
+      },
+      "id": "http-02-b2b",
+      "name": "Enrich Contacts, MX & Tech (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2600,
+        80
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const baseAccounts = ($('Collect Verified Domains').first().json && $('Collect Verified Domains').first().json.accounts) || [];\nconst byDomain = {};\nfor (const item of $input.all()) {\n  const e = item.json || {};\n  if (e.domain) byDomain[String(e.domain).toLowerCase().replace(/^www\\./, '')] = e;\n}\n\nreturn baseAccounts.map((acc) => {\n  const dom = String(acc.verifiedDomain || '').toLowerCase();\n  const hit = dom ? byDomain[dom] : null;\n  if (!hit) return { json: acc };\n  const emails = Array.isArray(hit.emails) ? hit.emails : [];\n  const linkedins = Array.isArray(hit.linkedinUrls) ? hit.linkedinUrls : [];\n  const techs = Array.isArray(hit.techStack) ? hit.techStack : [];\n  return {\n    json: {\n      ...acc,\n      primaryEmail: String(hit.primaryEmail || emails[0] || ''),\n      emailProvider: String(hit.emailProvider || ''),\n      hasDmarc: Boolean(hit.hasDmarc),\n      linkedinUrl: String(linkedins[0] || ''),\n      techStack: techs.slice(0, 8).join(', '),\n      enrichmentStatus: 'Enriched (ATS + Contacts)',\n    }\n  };\n});"
+      },
+      "id": "code-02-merge",
+      "name": "Merge Hiring + B2B Contacts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2800,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const baseAccounts = ($('Collect Verified Domains').first().json && $('Collect Verified Domains').first().json.accounts) || [];\nreturn baseAccounts.map((a) => ({ json: a }));"
+      },
+      "id": "code-02-pass",
+      "name": "Pass Unenriched Accounts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "Hot Account",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-sw-02-tier-0",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.intentTier }}",
+                    "rightValue": "Hot Account"
+                  }
+                ]
+              },
+              "renameOutput": true
+            },
+            {
+              "outputKey": "Pipeline",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-sw-02-tier-1",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.intentTier }}",
+                    "rightValue": "Pipeline"
+                  }
+                ]
+              },
+              "renameOutput": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sw-02-tier",
+      "name": "Route Accounts by Intent",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3000,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Account Intent Settings').first().json || {};\nconst clean = (s) => String(s || '').replace(/[<>|]/g, '').trim();\nreturn $input.all().map(({ json: a }) => ({\n  json: {\n    slackChannel: cfg.hotSlackChannel || 'sales-buying-signals',\n    slackText: `:fire: *Hot Hiring Account (${a.intentScore}/100) — ${clean(a.companyName)}*\\n*Open Roles (${a.openRolesCount}):* ${clean(a.topRoles)}\\n*Domain:* ${clean(a.verifiedDomain) || 'N/A'} | *Email:* ${clean(a.primaryEmail) || '—'} | *Mail:* ${clean(a.emailProvider) || '—'}\\n*Tech:* ${clean(a.techStack) || '—'}\\n<${a.careersUrl}|View Careers Board>`,\n  }\n}));"
+      },
+      "id": "code-02-slack-hot",
+      "name": "Format Hot Account Slack Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3220,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.slackChannel }}"
+        },
+        "text": "={{ $json.slackText }}",
+        "otherOptions": {}
+      },
+      "id": "slk-02-hot",
+      "name": "Send Hot Account Alert (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        3420,
+        60
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "noop-02-sh",
+      "name": "Hot Slack Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3600,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "processedAt": "={{ $json.processedAt }}",
+            "companyName": "={{ $json.companyName }}",
+            "platform": "={{ $json.platform }}",
+            "intentTier": "={{ $json.intentTier }}",
+            "intentScore": "={{ $json.intentScore }}",
+            "openRolesCount": "={{ $json.openRolesCount }}",
+            "topRoles": "={{ $json.topRoles }}",
+            "maxSalaryUsd": "={{ $json.maxSalaryUsd }}",
+            "remoteRolesCount": "={{ $json.remoteRolesCount }}",
+            "verifiedDomain": "={{ $json.verifiedDomain }}",
+            "primaryEmail": "={{ $json.primaryEmail }}",
+            "emailProvider": "={{ $json.emailProvider }}",
+            "hasDmarc": "={{ $json.hasDmarc }}",
+            "linkedinUrl": "={{ $json.linkedinUrl }}",
+            "techStack": "={{ $json.techStack }}",
+            "enrichmentStatus": "={{ $json.enrichmentStatus }}",
+            "careersUrl": "={{ $json.careersUrl }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "processedAt",
+              "displayName": "processedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "companyName",
+              "displayName": "companyName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "platform",
+              "displayName": "platform",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intentTier",
+              "displayName": "intentTier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intentScore",
+              "displayName": "intentScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "openRolesCount",
+              "displayName": "openRolesCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "topRoles",
+              "displayName": "topRoles",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "maxSalaryUsd",
+              "displayName": "maxSalaryUsd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "remoteRolesCount",
+              "displayName": "remoteRolesCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "verifiedDomain",
+              "displayName": "verifiedDomain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "primaryEmail",
+              "displayName": "primaryEmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "emailProvider",
+              "displayName": "emailProvider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hasDmarc",
+              "displayName": "hasDmarc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "linkedinUrl",
+              "displayName": "linkedinUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "techStack",
+              "displayName": "techStack",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "enrichmentStatus",
+              "displayName": "enrichmentStatus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "careersUrl",
+              "displayName": "careersUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "gs-02-hot",
+      "name": "Log Hot Accounts to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3220,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "noop-02-gh",
+      "name": "Hot Sheet Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3420,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "processedAt": "={{ $json.processedAt }}",
+            "companyName": "={{ $json.companyName }}",
+            "platform": "={{ $json.platform }}",
+            "intentTier": "={{ $json.intentTier }}",
+            "intentScore": "={{ $json.intentScore }}",
+            "openRolesCount": "={{ $json.openRolesCount }}",
+            "topRoles": "={{ $json.topRoles }}",
+            "maxSalaryUsd": "={{ $json.maxSalaryUsd }}",
+            "remoteRolesCount": "={{ $json.remoteRolesCount }}",
+            "verifiedDomain": "={{ $json.verifiedDomain }}",
+            "primaryEmail": "={{ $json.primaryEmail }}",
+            "emailProvider": "={{ $json.emailProvider }}",
+            "hasDmarc": "={{ $json.hasDmarc }}",
+            "linkedinUrl": "={{ $json.linkedinUrl }}",
+            "techStack": "={{ $json.techStack }}",
+            "enrichmentStatus": "={{ $json.enrichmentStatus }}",
+            "careersUrl": "={{ $json.careersUrl }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "processedAt",
+              "displayName": "processedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "companyName",
+              "displayName": "companyName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "platform",
+              "displayName": "platform",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intentTier",
+              "displayName": "intentTier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intentScore",
+              "displayName": "intentScore",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "openRolesCount",
+              "displayName": "openRolesCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "topRoles",
+              "displayName": "topRoles",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "maxSalaryUsd",
+              "displayName": "maxSalaryUsd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "remoteRolesCount",
+              "displayName": "remoteRolesCount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "verifiedDomain",
+              "displayName": "verifiedDomain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "primaryEmail",
+              "displayName": "primaryEmail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "emailProvider",
+              "displayName": "emailProvider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "hasDmarc",
+              "displayName": "hasDmarc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "linkedinUrl",
+              "displayName": "linkedinUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "techStack",
+              "displayName": "techStack",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "enrichmentStatus",
+              "displayName": "enrichmentStatus",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "careersUrl",
+              "displayName": "careersUrl",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "gs-02-pipe",
+      "name": "Log Pipeline Accounts to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3220,
+        340
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "noop-02-gp",
+      "name": "Pipeline Sheet Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3420,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Account Intent Settings').first().json || {};\nconst clean = (s) => String(s || '').replace(/[<>|]/g, '').trim();\nconst items = $input.all();\nif (items.length === 0) return [];\nconst lines = items.slice(0, 15).map(({ json: a }) =>\n  `• *${clean(a.companyName)}* (${a.openRolesCount} roles, Score ${a.intentScore}) — ${clean(a.verifiedDomain) || clean(a.platform)} ${a.primaryEmail ? '· ' + clean(a.primaryEmail) : ''}`\n);\nreturn [{ json: { slackChannel: cfg.digestSlackChannel || 'outbound-digest', digestText: `:briefcase: *Daily ATS Hiring Pipeline Digest (${items.length} accounts)*\\n\\n${lines.join('\\n')}` } }];"
+      },
+      "id": "code-02-digest",
+      "name": "Build Pipeline Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3220,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $json.slackChannel }}"
+        },
+        "text": "={{ $json.digestText }}",
+        "otherOptions": {}
+      },
+      "id": "slk-02-dig",
+      "name": "Send Pipeline Digest (Slack)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        3420,
+        480
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "id": "noop-02-sd",
+      "name": "Digest Slack Skipped",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3600,
+        480
+      ]
+    }
+  ],
+  "connections": {
+    "Weekdays 08:30": {
+      "main": [
+        [
+          {
+            "node": "Account Intent Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Manual Scan": {
+      "main": [
+        [
+          {
+            "node": "Account Intent Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Account Intent Settings": {
+      "main": [
+        [
+          {
+            "node": "Prepare ATS Query Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare ATS Query Payload": {
+      "main": [
+        [
+          {
+            "node": "Scrape Live ATS Roles (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Live ATS Roles (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Group & Score Hiring Accounts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report ATS API Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group & Score Hiring Accounts": {
+      "main": [
+        [
+          {
+            "node": "Any New Hiring Accounts?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any New Hiring Accounts?": {
+      "main": [
+        [
+          {
+            "node": "Split Hiring Accounts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Quiet Exit (No New Accounts)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Hiring Accounts": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Hiring Accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Hiring Accounts": {
+      "main": [
+        [
+          {
+            "node": "Collect Verified Domains",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Needs Clearbit Domain Lookup?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Clearbit Domain Lookup?": {
+      "main": [
+        [
+          {
+            "node": "Lookup Domain (Clearbit)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Keep ATS Account Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Domain (Clearbit)": {
+      "main": [
+        [
+          {
+            "node": "Verify Strict Domain Match",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Keep ATS Account Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Strict Domain Match": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Hiring Accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep ATS Account Only": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Hiring Accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Verified Domains": {
+      "main": [
+        [
+          {
+            "node": "Any Verified Domains?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Verified Domains?": {
+      "main": [
+        [
+          {
+            "node": "Enrich Contacts, MX & Tech (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pass Unenriched Accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich Contacts, MX & Tech (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Merge Hiring + B2B Contacts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pass Unenriched Accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Hiring + B2B Contacts": {
+      "main": [
+        [
+          {
+            "node": "Route Accounts by Intent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pass Unenriched Accounts": {
+      "main": [
+        [
+          {
+            "node": "Route Accounts by Intent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Accounts by Intent": {
+      "main": [
+        [
+          {
+            "node": "Format Hot Account Slack Brief",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Hot Accounts to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Pipeline Accounts to Sheets",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Pipeline Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Hot Account Slack Brief": {
+      "main": [
+        [
+          {
+            "node": "Send Hot Account Alert (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Hot Account Alert (Slack)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Hot Slack Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Hot Accounts to Sheets": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Hot Sheet Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Pipeline Accounts to Sheets": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Pipeline Sheet Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Pipeline Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Pipeline Digest (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Pipeline Digest (Slack)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Digest Slack Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    "Lead Generation",
+    "Sales",
+    "B2B",
+    "Apify",
+    "Slack",
+    "Google Sheets"
+  ]
+}
